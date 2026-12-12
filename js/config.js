@@ -1,17 +1,17 @@
 // ⚙️ Cấu hình ứng dụng — sửa file này sau khi tạo Web App trong Firebase Console
 // (Project settings → General → Your apps → Web app → SDK setup and configuration → Config).
 export const FIREBASE_CONFIG = {
-  apiKey: '',                                   // ← dán apiKey
+  apiKey: 'AIzaSyA050y1eKFQ3sWgAMghadmjETR5yLLmDI8',
   authDomain: 'student-dashboard-21394.firebaseapp.com',
   projectId: 'student-dashboard-21394',
   storageBucket: 'student-dashboard-21394.firebasestorage.app',
-  messagingSenderId: '',                        // ← dán messagingSenderId
-  appId: '',                                    // ← dán appId
+  messagingSenderId: '668665359409',
+  appId: '1:668665359409:web:e9dd690ce65c99a13a7910',
 };
 
 // URL Web App của Google Apps Script (apps-script/Code.gs) — dùng để gửi email,
 // tải tài liệu lên Google Drive và sao lưu sang Google Sheet. Để trống = tắt các tính năng đó.
-export const GAS_URL = '';
+export const GAS_URL = 'https://script.google.com/macros/s/AKfycbydr2SMT_RPJ3GsVumdKed3mzRVYhJG-LmXu14yPMjyuQqw6iAPoqP6ah0GRqAsfWpSxg/exec';
 
 // Tên hiển thị
 export const APP_NAME = 'DNU Learn';
