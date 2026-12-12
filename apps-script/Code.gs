@@ -1,7 +1,8 @@
 /**
  * DNU Learn – Backend Google Apps Script
  * ----------------------------------------------------------------------------
- * 1) Gửi email: có câu hỏi mới (→ GV phụ trách) / có câu trả lời (→ SV hỏi).
+ * 1) Gửi email: có câu hỏi mới (→ GV phụ trách) / có câu trả lời (→ SV hỏi);
+ *    câu hỏi chung (→ admin, hoặc ADMIN_EMAILS nếu đặt) / admin trả lời (→ SV hỏi).
  * 2) Tải tài liệu lên Google Drive (GV phụ trách hoặc admin).
  * 3) Sao lưu toàn bộ Firestore sang Google Sheet này (thủ công + hằng ngày).
  * 4) Nhập tài khoản GV/SV từ tab GiangVien/SinhVien của Sheet này lên Firestore (menu DNU Learn).
@@ -17,6 +18,7 @@
  *   APP_URL           – địa chỉ web app, vd https://l2practice.github.io/student-dashboard/
  *   DEFAULT_PASSWORD  – (tùy chọn) mật khẩu mặc định cho tài khoản mới, mặc định knn2026
  *   DRIVE_FOLDER_ID   – (tùy chọn) thư mục Drive chứa tài liệu; để trống sẽ tự tạo
+ *   ADMIN_EMAILS      – (tùy chọn) email nhận câu hỏi chung, phân cách bằng dấu phẩy; để trống = mọi admin
  * Xem docs/SETUP.md để biết các bước triển khai.
  */
 const PROJECT_ID = 'student-dashboard-21394';
@@ -42,6 +44,8 @@ function doPost(e) {
     switch (req.action) {
       case 'notifyQuestion': out = notifyQuestion_(email, user, req); break;
       case 'notifyReply': out = notifyReply_(email, user, req); break;
+      case 'notifyInbox': out = notifyInbox_(email, user, req); break;
+      case 'notifyInboxReply': out = notifyInboxReply_(email, user, req); break;
       case 'upload': out = upload_(email, user, req); break;
       case 'backup':
         if (user.role !== 'admin') throw new Error('Chỉ GV admin được sao lưu');
@@ -131,6 +135,7 @@ function passwordOk_(email, password) {
 
 /** Web app (admin): tạo tài khoản mật khẩu mặc định. force = đặt lại về mật khẩu mặc định kể cả khi đã có. */
 function issuePasswords_(user, req) {
+  if (user.role === 'lecturer') return issueForNewStudents_(req);
   if (user.role !== 'admin') throw new Error('Chỉ GV admin được đặt lại mật khẩu');
   const emails = [];
   (req.emails || []).forEach((x) => {
@@ -139,6 +144,16 @@ function issuePasswords_(user, req) {
   });
   if (emails.length > 200) throw new Error('Tối đa 200 email mỗi lần');
   return issuePasswordsFor_(emails, !!req.force);
+}
+
+/**
+ * GV thêm SV mới vào môn → tạo mật khẩu mặc định cho SV đó. Chỉ cho hồ sơ vai trò student CHƯA có mật khẩu
+ * (không đặt lại được mật khẩu người khác), tối đa 50 email mỗi lần.
+ */
+function issueForNewStudents_(req) {
+  const emails = (req.emails || []).map((x) => String(x || '').trim().toLowerCase()).filter((e) => EMAIL_RE_.test(e)).slice(0, 50);
+  const ok = emails.filter((e) => { const u = fsGet_('users/' + e); return u && u.role === 'student' && !u.passwordIssuedAt; });
+  return issuePasswordsFor_(ok, false);
 }
 
 /** Menu Sheet: tạo đăng nhập mật khẩu mặc định cho mọi tài khoản chưa có. */
@@ -237,6 +252,54 @@ function notifyReply_(email, user, req) {
   return { sent: to.length };
 }
 
+// ---- Câu hỏi chung (inbox/{id}) gửi Ban quản lý ----
+/** Email các tài khoản admin; có thể đặt Script Property ADMIN_EMAILS (phân cách bằng dấu phẩy) để chỉ định người nhận. */
+function adminEmails_() {
+  const fixed = prop_('ADMIN_EMAILS').split(/[,;\s]+/).filter(Boolean);
+  if (fixed.length) return fixed;
+  const q = { from: [{ collectionId: 'users' }], where: { fieldFilter: { field: { fieldPath: 'role' }, op: 'EQUAL', value: { stringValue: 'admin' } } } };
+  const res = fsFetch_(FS_URL + ':runQuery', { method: 'post', payload: JSON.stringify({ structuredQuery: q }) }) || [];
+  return res.filter((r) => r.document).map((r) => r.document.name.split('/').pop());
+}
+const inboxLink_ = (id) => appUrl_() + '#/inbox/' + encodeURIComponent(id);
+
+function notifyInbox_(email, user, req) {
+  const path = 'inbox/' + req.inboxId;
+  const q = req.inboxId && fsGet_(path);
+  if (!q) throw new Error('Không tìm thấy câu hỏi');
+  if (q.authorEmail !== email) throw new Error('Không có quyền');
+  if (q.notifiedAt) return { skipped: 'already' };
+  const to = adminEmails_();
+  if (to.length) sendMail_(to, '[DNU Learn] Câu hỏi chung: ' + q.title,
+    'Sinh viên vừa gửi câu hỏi chung cho Ban quản lý.',
+    q.authorName + (q.studentId ? ' (' + q.studentId + ')' : '') + ' hỏi:', q.title, q.body, inboxLink_(req.inboxId), 'Mở câu hỏi và trả lời');
+  fsPatch_(path, { notifiedAt: new Date() });
+  return { sent: to.length };
+}
+
+function notifyInboxReply_(email, user, req) {
+  const path = 'inbox/' + req.inboxId;
+  const q = req.inboxId && fsGet_(path);
+  if (!q) throw new Error('Không tìm thấy câu hỏi');
+  const count = Number(q.replyCount || 0);
+  if (Number(q.notifiedReplies || 0) >= count) return { skipped: 'already' };
+  const replies = fsList_(path + '/replies').sort((a, b) => toMs_(a.createdAt) - toMs_(b.createdAt));
+  const last = replies[replies.length - 1];
+  if (!last || last.authorEmail !== email) throw new Error('Không có quyền');
+  let to;
+  if (user.role === 'admin') {
+    to = [q.authorEmail];
+    sendMail_(to, '[DNU Learn] Ban quản lý đã trả lời: ' + q.title, 'Câu hỏi chung của bạn đã có phản hồi.',
+      last.authorName + ' trả lời:', q.title, last.body, inboxLink_(req.inboxId), 'Xem câu trả lời');
+  } else if (email === q.authorEmail) {
+    to = adminEmails_();
+    if (to.length) sendMail_(to, '[DNU Learn] Sinh viên hỏi thêm: ' + q.title, 'Sinh viên vừa hỏi thêm trong câu hỏi chung.',
+      last.authorName + ' viết:', q.title, last.body, inboxLink_(req.inboxId), 'Mở câu hỏi');
+  } else throw new Error('Không có quyền');
+  fsPatch_(path, { notifiedReplies: count });
+  return { sent: (to || []).length };
+}
+
 function link_(roomId, qid) { return appUrl_() + '#/room/' + encodeURIComponent(roomId) + '/qa/' + encodeURIComponent(qid); }
 
 /** Email chỉ để báo tin; nội dung đầy đủ nằm trong ứng dụng. */
@@ -292,6 +355,7 @@ function backupAll() {
     ['Users', fsList_('users')],
     ['Courses', fsList_('courses')],
     ['CourseStudents', fsGroup_('students')],
+    ['RoomStudents', fsGroup_('roster')],
     ['Rooms', fsList_('rooms')],
     ['Announcements', fsGroup_('announcements')],
     ['Sessions', fsGroup_('sessions')],

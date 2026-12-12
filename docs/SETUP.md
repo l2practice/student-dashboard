@@ -81,6 +81,7 @@ Từ đây, admin thêm giảng viên, khóa học và sinh viên ngay trong ứ
    | `FIREBASE_API_KEY` | `apiKey` ở bước 1.3 |
    | `APP_URL` | `https://l2practice.github.io/student-dashboard/` |
    | `DRIVE_FOLDER_ID` | *(tùy chọn)* ID thư mục Drive chứa tài liệu. Để trống thì script tự tạo thư mục “DNU Learn – Tài liệu”. |
+   | `ADMIN_EMAILS` | *(tùy chọn)* Email nhận thông báo “Câu hỏi chung” của sinh viên, phân cách bằng dấu phẩy. Để trống thì gửi cho mọi tài khoản có vai trò admin. |
 
 5. Trong Editor, chọn hàm `checkSetup` → **Run** → cấp quyền. Execution log phải in ra “Đọc Firestore OK”.
 6. Chạy hàm `installDailyBackup` một lần để bật sao lưu tự động lúc 2 giờ sáng mỗi ngày.
@@ -117,7 +118,7 @@ Quy tắc:
 
 - Mọi tài khoản (SV, GV, admin) được Apps Script tạo thêm đăng nhập **Email/Password** trong Firebase Authentication với mật khẩu mặc định chung **`knn2026`** (đổi được bằng Script Property `DEFAULT_PASSWORD`). Không gửi email. Script ghi `mustChangePassword = true`, `passwordIssuedAt` vào `users/{email}`.
 - Đăng nhập: **MSSV hoặc email + mật khẩu**. Lần đầu, ứng dụng bắt đổi mật khẩu rồi mới cho vào; sau đó đổi ở mục **Tài khoản**. Gmail vẫn dùng nút Google được.
-- Tự chạy khi: admin nhập SV bằng Excel, thêm GV trong web app, hoặc **Đồng bộ lên Firebase** từ Sheet. Mỗi tài khoản chỉ tạo một lần (dựa vào `passwordIssuedAt`).
+- Tự chạy khi: admin nhập SV bằng Excel, thêm GV trong web app, GV thêm SV mới vào môn, hoặc **Đồng bộ lên Firebase** từ Sheet. Mỗi tài khoản chỉ tạo một lần (dựa vào `passwordIssuedAt`).
 - Quên mật khẩu: admin bấm 🔑 ở trang Quản lý sinh viên / giảng viên để đặt lại về mật khẩu mặc định. Nút **Tạo mật khẩu (n)** và menu Sheet **Tạo mật khẩu mặc định cho tài khoản chưa có** xử lý các tài khoản còn thiếu (vd. tài khoản có từ trước).
 - Tài khoản chạy script cần thêm vai trò IAM **Firebase Authentication Admin** (`roles/firebaseauth.admin`), và manifest có scope `identitytoolkit`.
 - **Đăng nhập bằng MSSV**: web app gửi MSSV + mật khẩu cho Apps Script; script chỉ trả email khi đúng cả hai, sai thì cùng một thông báo. Mỗi MSSV bị khóa 15 phút sau 10 lần sai.

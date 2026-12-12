@@ -1,14 +1,15 @@
 // Trang phòng môn học (khóa × môn): Tổng quan · Thông báo · Lịch học · Tài liệu · Hỏi đáp · Sinh viên
-import { api, gasReady, notify, uploadFile, MAX_UPLOAD_MB } from '../data/index.js';
+import { api, gas, gasReady, notify, uploadFile, MAX_UPLOAD_MB } from '../data/index.js';
 import { ctx, loadCtx, invalidateFeeds, byNewest, bySession } from '../ctx.js';
 import { state, canManageRoom, isAdmin, isStudent, isReadOnly } from '../state.js';
 import { t, lang } from '../i18n.js';
 import {
   html, raw, icon, richText, avatar, roomColor, statusPill, empty, on, openModal, confirmBox, formData, toast, showError,
-  fmtD, fmtDT, relTime, fmtSize, today, addDays, startOfWeek, dowIdx,
+  fmtD, fmtDT, relTime, fmtSize, today, addDays, startOfWeek, dowIdx, placeOf,
 } from '../ui.js';
 import { calToolbar, bindCalToolbar, calendarView } from './calendar.js';
 import { exportAttendance } from '../excel.js';
+import { weeklyScheduleForm } from './weekly.js';
 import { SCHOOL_VI, SCHOOL_EN } from '../config.js';
 
 const TABS = ['overview', 'announcements', 'schedule', 'materials', 'qa'];
@@ -40,14 +41,57 @@ export async function roomPage(view, [roomId, tab = 'overview', sub]) {
     <div class="lect-row">
       ${lect.length ? lect.map((l) => html`<div class="row">${avatar(l.name)}<div><b>${t('lecturer')}: ${l.name}</b><div class="muted xs">${l.email}</div></div></div>`) : html`<span class="muted">${t('notAssigned')}</span>`}
       <span class="grow"></span>
-      ${lect.length ? html`<a class="btn btn-sm" href="mailto:${lect.map((l) => l.email).join(',')}">${icon('mail', 15)} ${t('sendEmail')}</a>` : ''}
+      ${manage || lect.length ? html`<button type="button" class="btn btn-sm" data-act="email">${icon('mail', 15)} ${manage ? (lang === 'vi' ? 'Email cả lớp' : 'Email the class') : (lang === 'vi' ? 'Email giảng viên' : 'Email lecturer')}</button>` : ''}
       ${isStudent() && !isReadOnly(course) ? html`<a class="btn btn-sm btn-soft" href="#/room/${room.id}/qa/new">${icon('message', 15)} ${t('askLecturer')}</a>` : ''}
     </div>
     <nav class="tabs">${tabs.map((k) => html`<a href="#/room/${room.id}/${k}" class="${k === tab ? 'on' : ''}">${t('tab_' + k)}</a>`)}</nav>
     <div id="tab"></div>`);
+  view.querySelector('[data-act=email]')?.addEventListener('click', () => emailDialog(room, manage).catch(showError));
   const box = view.querySelector('#tab');
   const args = { room, course, manage, edit, sub };
   await ({ overview, announcements, schedule, materials, qa, students })[tab](box, args);
+}
+
+// ---------------- Gửi email ----------------
+// Trước đây nút là liên kết mailto: tới chính email GV — GV bấm thì (nếu máy có ứng dụng mail) chỉ tự gửi cho mình,
+// còn máy không cài ứng dụng mail mặc định thì mailto: không làm gì cả. Nay: GV/admin gửi cho cả lớp (BCC),
+// SV gửi cho GV; mở Gmail trên web (không cần ứng dụng mail), kèm mailto: và nút sao chép địa chỉ để dự phòng.
+async function emailDialog(room, manage) {
+  const L = (vi, en) => (lang === 'vi' ? vi : en);
+  const me = state.profile.email;
+  let to;
+  if (manage) {
+    const removed = new Set(room.removedStudentEmails || []);
+    const course = (await api.listCourseStudents(room.courseId)).map((s) => s.email).filter((e) => e && !removed.has(e));
+    to = [...new Set([...course, ...(room.extraStudentEmails || [])])];
+  } else to = (room.lecturers || []).map((l) => l.email);
+  to = to.filter((e) => e && e !== me);
+  const subject = `[${room.subjectName}${room.subjectCode ? ' – ' + room.subjectCode : ''}] `;
+  const field = manage ? 'bcc' : 'to';
+  const gmail = `https://mail.google.com/mail/?view=cm&fs=1&${field}=${encodeURIComponent(to.join(','))}&su=${encodeURIComponent(subject)}`;
+  const mailto = manage ? `mailto:?bcc=${encodeURIComponent(to.join(','))}&subject=${encodeURIComponent(subject)}` : `mailto:${to.join(',')}?subject=${encodeURIComponent(subject)}`;
+  return openModal({
+    title: manage ? L('Email cả lớp', 'Email the class') : L('Email giảng viên', 'Email the lecturer'), iconName: 'mail', hideFooter: true,
+    body: to.length ? html`
+      <p class="muted small" style="margin-top:0">${manage
+        ? L(`Gửi tới ${to.length} sinh viên của môn này. Địa chỉ được đặt ở BCC nên sinh viên không thấy email của nhau.`, `Sends to ${to.length} students of this subject, in BCC so they don't see each other's addresses.`)
+        : L('Gửi email trực tiếp cho giảng viên phụ trách môn này.', 'Email the lecturer of this subject directly.')}</p>
+      <label class="field"><span>${manage ? 'BCC' : L('Người nhận', 'To')} (${to.length})</span><textarea class="input" rows="${manage ? 4 : 2}" readonly data-to>${to.join(', ')}</textarea></label>
+      <div class="row wrap mt">
+        <a class="btn btn-primary btn-sm" href="${gmail}" target="_blank" rel="noopener" data-close>${icon('mail', 15)} ${L('Soạn bằng Gmail', 'Compose in Gmail')}</a>
+        <a class="btn btn-sm" href="${mailto}" data-close>${L('Mở ứng dụng email', 'Open mail app')}</a>
+        <button type="button" class="btn btn-sm" data-copy>${icon('file', 15)} ${L('Sao chép địa chỉ', 'Copy addresses')}</button>
+      </div>
+      <div class="hint mt">${L('Nếu Gmail không mở đúng tài khoản, hãy sao chép địa chỉ rồi dán vào ô Bcc/Người nhận trong hộp thư của bạn.', 'If Gmail opens the wrong account, copy the addresses and paste them into your mailbox.')}</div>`
+      : empty(manage ? L('Môn này chưa có sinh viên có email.', 'No student emails in this subject yet.') : t('notAssigned'), 'mail'),
+    onMount: (form) => {
+      form.querySelector('[data-copy]')?.addEventListener('click', async () => {
+        const ta = form.querySelector('[data-to]');
+        try { await navigator.clipboard.writeText(ta.value); } catch { ta.select(); document.execCommand('copy'); }
+        toast(L('Đã sao chép địa chỉ email', 'Addresses copied'));
+      });
+    },
+  });
 }
 
 // ---------------- Tổng quan ----------------
@@ -145,7 +189,7 @@ async function schedule(box, { room, edit }) {
         ${sessions.map((s, i) => html`<tr class="${s.date < today() ? 'muted' : ''}"><td class="num" data-l="#">${i + 1}</td>
           <td data-l="${t('date')}" class="nowrap">${t('dowShort')[dowIdx(s.date)]}, ${fmtD(s.date)}</td>
           <td data-l="${t('time')}" class="nowrap">${s.start} – ${s.end}</td>
-          <td data-l="${t('location')}">${s.mode === 'online' ? html`<span class="pill pill-upcoming">${t('mode_online')}</span> ` : ''}${s.location || ''}</td>
+          <td data-l="${t('location')}">${s.mode === 'online' ? html`<span class="pill pill-upcoming">${t('mode_online')}</span> ` : ''}${placeOf(s)}</td>
           <td data-l="${t('sessionTopic')}">${s.topic || ''}${s.link ? html` <a href="${s.link}" target="_blank" rel="noopener" class="pill pill-orange">${icon('link', 12)} Link</a>` : ''}</td>
           ${edit ? html`<td class="acts"><button class="icon-btn" data-act="edit-s" data-id="${s.id}">${icon('edit', 16)}</button><button class="icon-btn danger" data-act="del-s" data-id="${s.id}">${icon('trash', 16)}</button></td>` : ''}
         </tr>`)}</tbody></table></div>` : empty(t('noUpcoming'), 'calendar')}
@@ -159,6 +203,7 @@ async function schedule(box, { room, edit }) {
   calState.room = '';
   bindCalToolbar(box, calState, draw);
   on(box, 'click', '[data-act=add-session]', () => sessionForm(room, null, load));
+  on(box, 'click', '[data-act=weekly]', () => weeklyScheduleForm(room, load));
   on(box, 'click', '[data-act=edit-s]', (e, b) => sessionForm(room, sessions.find((s) => s.id === b.dataset.id), load));
   on(box, 'click', '[data-act=del-s]', async (e, b) => {
     const s = sessions.find((x) => x.id === b.dataset.id);
@@ -188,14 +233,15 @@ export function sessionForm(room, s, done) {
         <label class="field"><span>${t('from')} <i>*</i></span><input type="time" name="start" required value="${v.start}"></label>
         <label class="field"><span>${t('to')} <i>*</i></span><input type="time" name="end" required value="${v.end}"></label>
         <label class="field"><span>${t('format')}</span><select name="mode">${['onsite', 'online', 'hybrid'].map((m) => html`<option value="${m}" ${v.mode === m ? raw('selected') : ''}>${t('mode_' + m)}</option>`)}</select></label>
-        <label class="field"><span>${t('location')} / ${t('room')}</span><input name="location" value="${v.location || ''}"></label>
+        <label class="field"><span>${t('campus')}</span><input name="campus" value="${v.campus || ''}"></label>
+        <label class="field"><span>${t('room')}</span><input name="location" value="${v.location || ''}"></label>
       </div>
       <label class="field"><span>${t('sessionTopic')}</span><input name="topic" value="${v.topic || ''}"></label>
       <label class="field"><span>${t('meetLink')}</span><input name="link" type="url" placeholder="https://meet.google.com/…" value="${v.link || ''}"></label>`,
     onSubmit: async (f) => {
       const d = formData(f);
       if (d.end <= d.start) { toast(`${t('to')} > ${t('from')}`, 'err'); return false; }
-      const data = { date: d.date, start: d.start, end: d.end, mode: d.mode, location: d.location.trim(), topic: d.topic.trim(), link: d.link.trim() };
+      const data = { date: d.date, start: d.start, end: d.end, mode: d.mode, campus: d.campus.trim(), location: d.location.trim(), topic: d.topic.trim(), link: d.link.trim() };
       if (s) await api.updateItem(room.id, 'sessions', s.id, data);
       else {
         const n = Math.min(30, Math.max(1, Number(d.repeat) || 1));
@@ -216,7 +262,7 @@ export function openSession(roomId, id, sessions, { onChange } = {}) {
     title: r.subjectName, iconName: 'calendar', hideFooter: true,
     body: html`<div class="info-list">
       <div><span class="subj-ic c-${roomColor(r)}">${icon('calendar', 17)}</span><div><b>${t('dow')[dowIdx(s.date)]}, ${fmtD(s.date)}</b><span class="muted small">${s.start} – ${s.end}</span></div></div>
-      <div><span class="subj-ic c-${roomColor(r)}">${icon(s.mode === 'online' ? 'monitor' : 'pin', 17)}</span><div><b>${t('mode_' + (s.mode || 'onsite'))}</b><span class="muted small">${s.location || '—'}</span></div></div>
+      <div><span class="subj-ic c-${roomColor(r)}">${icon(s.mode === 'online' ? 'monitor' : 'pin', 17)}</span><div><b>${t('mode_' + (s.mode || 'onsite'))}</b><span class="muted small">${placeOf(s) || '—'}</span></div></div>
       ${s.topic ? html`<div><span class="subj-ic c-${roomColor(r)}">${icon('book', 17)}</span><div><b>${t('sessionTopic')}</b><span class="muted small">${s.topic}</span></div></div>` : ''}
       ${s.link ? html`<div><span class="subj-ic c-${roomColor(r)}">${icon('link', 17)}</span><div><b>${t('meetLink')}</b><a class="small" style="color:var(--blue)" href="${s.link}" target="_blank" rel="noopener">${s.link}</a></div></div>` : ''}
     </div>
@@ -418,24 +464,70 @@ async function thread(el, { room, course, manage, edit, question }) {
 }
 
 // ---------------- Danh sách sinh viên & xuất Excel ----------------
-async function students(box, { room, course }) {
-  const list = (await api.listCourseStudents(room.courseId)).sort((a, b) => String(a.studentId).localeCompare(String(b.studentId)));
-  let q = '';
+// Danh sách SV của môn = SV của khóa − SV bị gỡ khỏi môn (removedStudentEmails) + SV GV thêm riêng (roster).
+async function students(box, { room, course, edit }) {
+  let list = [], removed = [], q = '';
+  const byId = (a, b) => String(a.studentId).localeCompare(String(b.studentId));
+  const load = async () => {
+    const fresh = await api.getRoom(room.id);
+    if (fresh) { Object.assign(room, fresh); if (ctx.roomById[room.id]) Object.assign(ctx.roomById[room.id], fresh); }
+    const [base, extra] = await Promise.all([api.listCourseStudents(room.courseId), api.listRoomRoster(room.id)]);
+    const out = new Set(room.removedStudentEmails || []), extraSet = new Set(extra.map((x) => x.email));
+    list = [...base.filter((x) => !out.has(x.email) && !extraSet.has(x.email)), ...extra.map((x) => ({ ...x, extra: true }))].sort(byId);
+    removed = base.filter((x) => out.has(x.email)).sort(byId);
+    return base;
+  };
+  let base = await load();
   box.innerHTML = String(html`<div class="card">
-    <div class="card-head wrap"><h2>${t('studentList')}</h2><span class="pill pill-orange">${t('total')}: ${list.length}</span>
+    <div class="card-head wrap"><h2>${t('studentList')}</h2><span class="pill pill-orange" data-count></span>
       <span class="grow"></span>
       <div class="searchbox" style="width:240px">${icon('search', 16)}<input class="input" style="height:36px" data-q placeholder="${t('studentId')}, ${t('fullName')}…"></div>
+      ${edit ? html`<button class="btn btn-sm" data-act="add-st">${icon('plus', 16)} ${t('addStudentToRoom')}</button>` : ''}
       <button class="btn btn-primary btn-sm" data-act="export">${icon('download', 16)} ${t('exportList')}</button></div>
-    <div data-tbl></div></div>`);
+    <div data-tbl></div><div data-removed></div></div>`);
   const draw = () => {
     const s = q.toLowerCase();
     const shown = list.filter((x) => !s || `${x.studentId} ${x.name} ${x.email}`.toLowerCase().includes(s));
-    box.querySelector('[data-tbl]').innerHTML = String(shown.length ? html`<div class="table-wrap"><table class="tbl cards"><thead><tr><th>STT</th><th>${t('studentId')}</th><th>${t('fullName')}</th><th>${t('className')}</th><th>Email</th></tr></thead><tbody>
-      ${shown.map((x, i) => html`<tr><td class="num" data-l="STT">${i + 1}</td><td data-l="${t('studentId')}">${x.studentId}</td><td data-l="${t('fullName')}"><b>${x.name}</b></td><td data-l="${t('className')}">${x.className}</td><td data-l="Email"><a href="mailto:${x.email}" class="muted">${x.email}</a></td></tr>`)}
+    box.querySelector('[data-count]').textContent = `${t('total')}: ${list.length}`;
+    box.querySelector('[data-tbl]').innerHTML = String(shown.length ? html`<div class="table-wrap"><table class="tbl cards"><thead><tr><th>STT</th><th>${t('studentId')}</th><th>${t('fullName')}</th><th>${t('className')}</th><th>Email</th>${edit ? html`<th class="acts"></th>` : ''}</tr></thead><tbody>
+      ${shown.map((x, i) => html`<tr><td class="num" data-l="STT">${i + 1}</td><td data-l="${t('studentId')}">${x.studentId}</td><td data-l="${t('fullName')}"><b>${x.name}</b>${x.extra ? html` <span class="pill pill-extra">${t('addedByLecturer')}</span>` : ''}</td><td data-l="${t('className')}">${x.className}</td><td data-l="Email"><a href="mailto:${x.email}" class="muted">${x.email}</a></td>
+        ${edit ? html`<td class="acts"><button class="icon-btn danger" data-act="rm-st" data-email="${x.email}" title="${t('removeFromRoom')}" aria-label="${t('removeFromRoom')}">${icon('trash', 16)}</button></td>` : ''}</tr>`)}
     </tbody></table></div>` : empty());
+    box.querySelector('[data-removed]').innerHTML = String(removed.length ? html`<details class="mt"><summary class="muted">${t('removedFromRoom')} (${removed.length})</summary>
+      <div class="list">${removed.map((x) => html`<div class="li" style="align-items:center"><div class="grow"><b>${x.name}</b><div class="muted xs">${x.studentId} · ${x.email}</div></div>
+        ${edit ? html`<button class="btn btn-sm" data-act="restore-st" data-email="${x.email}">${t('restore')}</button>` : ''}</div>`)}</div></details>` : '');
   };
+  const reload = async () => { base = await load(); draw(); };
   draw();
   box.querySelector('[data-q]').addEventListener('input', (e) => { q = e.target.value; draw(); });
+  on(box, 'click', '[data-act=rm-st]', async (e, b) => {
+    const x = list.find((y) => y.email === b.dataset.email);
+    if (!x || !(await confirmBox(t('removeFromRoomConfirm', { name: `${x.name} (${x.studentId})` })))) return;
+    try { await api.removeRoomStudent(room, x.email, { extra: !!x.extra }); toast(t('deleted')); reload(); } catch (err) { showError(err); }
+  });
+  on(box, 'click', '[data-act=restore-st]', async (e, b) => {
+    try { await api.addRoomStudent(room, { email: b.dataset.email }, { inCourse: true }); toast(t('saved')); reload(); } catch (err) { showError(err); }
+  });
+  on(box, 'click', '[data-act=add-st]', () => openModal({
+    title: t('addStudentToRoom'), iconName: 'users', submitLabel: t('add'),
+    body: html`<p class="muted" style="margin-top:0">${t('addStudentSub')}</p>
+      <div class="form-grid">
+        <label class="field"><span>${t('studentId')} <i>*</i></span><input name="studentId" required data-label="${t('studentId')}"></label>
+        <label class="field"><span>${t('fullName')} <i>*</i></span><input name="name" required data-label="${t('fullName')}"></label>
+        <label class="field"><span>Email <i>*</i></span><input name="email" type="email" required data-label="Email"></label>
+        <label class="field"><span>${t('className')}</span><input name="className"></label>
+      </div><div class="hint">${t('newStudentNote')}</div>`,
+    onSubmit: async (f) => {
+      const d = formData(f), email = d.email.trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast(`${t('email')}: ${email}?`, 'err'); return false; }
+      if (list.some((x) => x.email === email)) { toast(t('alreadyInRoom'), 'err'); return false; }
+      const inCourse = base.some((x) => x.email === email);
+      await api.addRoomStudent(room, { email, studentId: d.studentId.trim(), name: d.name.trim(), className: d.className.trim() }, { inCourse });
+      toast(t('saved')); reload();
+      // SV mới (chưa có mật khẩu) → Apps Script tạo đăng nhập bằng mật khẩu mặc định; đã có thì bỏ qua.
+      if (!inCourse) gas('issuePasswords', { emails: [email] }).catch((e) => console.warn('issuePasswords:', e));
+    },
+  }));
   on(box, 'click', '[data-act=export]', async () => {
     const sessions = (await api.listItems(room.id, 'sessions')).sort(bySession);
     const nextIdx = sessions.findIndex((s) => s.date >= today());

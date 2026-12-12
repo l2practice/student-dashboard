@@ -103,6 +103,8 @@ export function relTime(ms) {
   if (diff < 86400 * 7) return vi ? `${Math.floor(diff / 86400)} ngày trước` : `${Math.floor(diff / 86400)} days ago`;
   return fmtDT(ms).split(',')[0];
 }
+/** Cơ sở – phòng của một buổi học (buổi cũ chỉ có location). */
+export const placeOf = (s) => [s?.campus, s?.location].filter(Boolean).join(' – ');
 export const fmtSize = (b) => !b ? '—' : b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(1)} MB`;
 
 // ---------- Toast ----------

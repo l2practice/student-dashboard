@@ -6,8 +6,9 @@ import { t, lang } from '../i18n.js';
 import { DEMO } from '../config.js';
 import {
   html, raw, icon, roomColor, statusPill, empty, on, openModal, confirmBox, formData, toast, showError,
-  fmtD, fmtDM, fmtDT, today, addDays, startOfWeek, dowIdx, PALETTE, avatar, fmtSize,
+  fmtD, fmtDM, fmtDT, today, addDays, startOfWeek, dowIdx, PALETTE, avatar, fmtSize, placeOf,
 } from '../ui.js';
+import { weeklyFields, bindWeekly, readWeekly, weeklyError, applyWeekly } from './weekly.js';
 import { parseStudentFile, validateRows, downloadTemplate, normPhone } from '../excel.js';
 import { openSession } from './room.js';
 
@@ -88,7 +89,7 @@ export async function adminHome(view) {
       <div class="card"><div class="card-head"><h2>${icon('calendar')} ${t('thisWeekTeaching')}</h2><span class="muted small">${fmtDM(mon)} – ${fmtDM(addDays(mon, 6))}</span></div>
         <div class="list">${week.map((s) => html`<a class="li" href="#" data-act="session" data-room="${s.room.id}" data-id="${s.id}">
           <div class="date-box"><b>${t('dowShort')[dowIdx(s.date)]}</b><small>${fmtDM(s.date)}</small></div><span class="subj-ic sm c-${roomColor(s.room)}">${icon('book', 15)}</span>
-          <div class="grow"><b>${s.room.subjectName} <span class="muted small">(${s.room.courseCode})</span></b><div class="meta"><span>${s.start}–${s.end}</span><span>${s.location || ''}</span><span>${(s.room.lecturers || []).map((l) => l.name).join(', ')}</span></div></div></a>`)}</div>
+          <div class="grow"><b>${s.room.subjectName} <span class="muted small">(${s.room.courseCode})</span></b><div class="meta"><span>${s.start}–${s.end}</span><span>${placeOf(s)}</span><span>${(s.room.lecturers || []).map((l) => l.name).join(', ')}</span></div></div></a>`)}</div>
         ${week.length ? '' : empty(t('noUpcoming'), 'calendar')}</div>
       <div class="card"><div class="card-head"><h2>${icon('layers')} ${t('courseList')}</h2><a class="link" href="#/courses">${t('viewAll')} ${icon('arrowR', 14)}</a></div>
         <div class="list">${ctx.courses.slice(0, 5).map((c) => html`<a class="li" href="#/course/${c.id}" style="align-items:center"><span class="subj-ic sm c-blue">${icon('cap', 16)}</span>
@@ -273,8 +274,10 @@ function roomForm(r, { courseId, lecturers }, done) {
       <datalist id="subj-names">${[...new Set(ctx.rooms.map((x) => x.subjectName))].map((n) => html`<option value="${n}">`)}</datalist>
       <div class="field"><span>Màu / Color</span><div class="row wrap">${PALETTE.map((c) => html`<label class="c-${c}" style="cursor:pointer"><input type="radio" name="color" value="${c}" class="sr-only" ${v.color === c ? raw('checked') : ''}><span class="subj-ic sm" style="outline-offset:2px">${icon('book', 14)}</span></label>`)}</div></div>
       <label class="field"><span>${t('description')}</span><textarea name="description" rows="3">${v.description || ''}</textarea></label>
-      <div class="field"><span>${t('lecturers')}</span>${lecturerChecks(lecturers, v.lecturerEmails)}</div>`,
+      <div class="field"><span>${t('lecturers')}</span>${lecturerChecks(lecturers, v.lecturerEmails)}</div>
+      ${r ? '' : html`<div class="field"><span>${t('weeklyPlan')}</span><div class="hint" style="margin:0 0 8px">${t('weeklyPlanSub')}</div>${weeklyFields({ slots: [], weeks: 4, startDate: ctx.courseById[v.courseId]?.startDate || '' })}</div>`}`,
     onMount: (f) => {
+      if (!r) bindWeekly(f, v);
       const mark = () => f.querySelectorAll('[name=color]').forEach((i) => { i.nextElementSibling.style.outline = i.checked ? '2px solid var(--c)' : 'none'; });
       f.addEventListener('change', mark); mark();
       // Gợi ý: chọn tên môn đã có → điền sẵn mô tả/mã môn từ khóa trước
@@ -292,8 +295,15 @@ function roomForm(r, { courseId, lecturers }, done) {
         color: d.color || v.color, description: d.description.trim(), lecturers: pickedLecturers(f, lecturers),
       };
       if (!r) Object.assign(data, { courseId: cid, courseCode: course.code, objectives: ctx.rooms.find((x) => x.subjectName === data.subjectName)?.objectives || [] });
-      await api.saveRoom(r?.id || null, data);
-      toast(t('saved')); done();
+      // Lịch tuần (chỉ khi tạo môn): có dòng nào thì phải có ngày bắt đầu và giờ hợp lệ
+      const w = r ? null : readWeekly(f);
+      if (w?.slots.length) {
+        const err = !w.startDate ? `${t('startDate')}: ${t('required')}` : weeklyError(w);
+        if (err) { toast(err, 'err'); return false; }
+      }
+      const id = await api.saveRoom(r?.id || null, data);
+      if (w?.slots.length) { const n = await applyWeekly({ id, ...data }, w); toast(t('sessionsCreated', { n })); } else toast(t('saved'));
+      done();
     },
   });
 }
