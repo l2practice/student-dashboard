@@ -41,7 +41,7 @@ export async function studentHome(view) {
   view.innerHTML = String(html`
     <section class="hero">
       <span class="hero-ic">${icon('cap', 32)}</span><span class="bar"></span>
-      <div><h1>${t('welcome', { name: firstName(p.name) || p.name })} 👋</h1><div class="muted">${t('welcomeSub')}</div></div>
+      <div><h1>${t('welcome', { name: firstName(p.name) || p.name })} 👋</h1></div>
       ${course ? html`<div class="course-chip"><span class="subj-ic c-blue">${icon('cap', 20)}</span><div><b>${course.code}</b><span class="muted xs">${course.name}</span></div></div>` : ''}
     </section>
     <div class="grid g-main">
