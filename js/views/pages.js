@@ -2,10 +2,11 @@
 import { api } from '../data/index.js';
 import { ctx, loadCtx, feed, liveRooms, byNewest, bySession } from '../ctx.js';
 import { state, isLecturer, isStudent, isAdmin } from '../state.js';
-import { t } from '../i18n.js';
+import { t, lang } from '../i18n.js';
 import { html, icon, raw, roomColor, statusPill, empty, on, fmtD, fmtDM, relTime, today, addDays, dowIdx, avatar } from '../ui.js';
 import { calToolbar, bindCalToolbar, calendarView, legend } from './calendar.js';
 import { openSession } from './room.js';
+import { loadInbox, inboxCard, bindInboxCard } from './inbox.js';
 
 const calState = { mode: 'week', anchor: today(), room: '' };
 const firstName = (n = '') => n.replace(/^(TS|ThS|PGS|GS|CN)\.?\s*/i, '').trim().split(/\s+/).pop();
@@ -31,7 +32,8 @@ function bindSessions(view, sessions) {
 export async function studentHome(view) {
   await loadCtx();
   const rooms = liveRooms().length ? liveRooms() : ctx.rooms;
-  const [sessions, anns, mats, qs] = await Promise.all([feed('sessions', rooms), feed('announcements', rooms), feed('materials', rooms), feed('questions', rooms)]);
+  const [sessions, anns, mats, qs, inbox] = await Promise.all([feed('sessions', rooms), feed('announcements', rooms), feed('materials', rooms), feed('questions', rooms),
+    loadInbox().catch((e) => { console.warn('inbox:', e); return []; })]);
   const upcoming = sessions.filter((s) => s.date >= today()).sort(bySession).slice(0, 5);
   const course = ctx.courses.find((c) => c.status === 'active') || ctx.courses[0];
   const answered = qs.filter((q) => q.authorEmail === state.profile.email && q.status === 'answered').sort((a, b) => (b.lastReplyAt || 0) - (a.lastReplyAt || 0)).slice(0, 4);
@@ -58,6 +60,7 @@ export async function studentHome(view) {
         </div>
       </div>
       <div class="stack">
+        ${inboxCard(inbox)}
         <div class="card"><div class="card-head"><h2>${icon('calendar')} ${t('upcoming')}</h2><a class="link" href="#/schedule">${t('viewSchedule')} ${icon('arrowR', 14)}</a></div>
           <div class="list">${upcoming.map(sessionRow)}</div>${upcoming.length ? '' : empty(t('noUpcoming'), 'calendar')}</div>
         <div class="card"><div class="card-head"><h2>${icon('megaphone')} ${t('newAnnouncements')}</h2><a class="link" href="#/announcements">${t('viewAll')} ${icon('arrowR', 14)}</a></div>
@@ -65,6 +68,7 @@ export async function studentHome(view) {
       </div>
     </div>`);
   bindSessions(view, sessions);
+  bindInboxCard(view);
 }
 
 // ================= Dashboard giảng viên =================
@@ -107,8 +111,56 @@ export async function lecturerHome(view) {
 }
 
 // ================= Môn học =================
+// Số tiết: 1 tiết = 50 phút. Mỗi buổi tính round(thời lượng / 50) tiết (vd 07:30–11:00 = 4 tiết), trừ khi buổi có sẵn trường `periods`.
+// Đã học = tổng tiết của các buổi đã kết thúc (trước hôm nay, hoặc hôm nay đã qua giờ kết thúc).
+// Tổng = "Số tiết" của môn (room.hours); nếu môn chưa nhập thì lấy tổng tiết của mọi buổi trong lịch.
+const PERIOD_MIN = 50;
+const mins = (hm = '') => { const [h, m] = hm.split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+const periodsOf = (s) => (Number(s.periods) > 0 ? Number(s.periods) : Math.max(0, Math.round((mins(s.end) - mins(s.start)) / PERIOD_MIN)));
+function subjectFacts(r, sessions) {
+  const now = new Date(), nowHM = now.getHours() * 60 + now.getMinutes(), d0 = today();
+  const done = sessions.filter((s) => s.date < d0 || (s.date === d0 && mins(s.end) <= nowHM)).reduce((n, s) => n + periodsOf(s), 0);
+  const total = Number(r.hours) || sessions.reduce((n, s) => n + periodsOf(s), 0);
+  // Buổi học trong tuần: ưu tiên lịch cố định (weeklySlots), nếu không có thì suy ra từ các buổi trong lịch.
+  const slots = r.weeklySlots || [];
+  const days = [...new Set(slots.length ? slots.map((x) => Number(x.dow)) : sessions.map((s) => dowIdx(s.date)))];
+  // Cơ sở – Phòng
+  const place = (campus, room) => [campus, room].filter(Boolean).join(' – ');
+  let places = slots.map((x) => place(x.campus, x.room));
+  if (!places.filter(Boolean).length) {
+    const cnt = {};
+    sessions.filter((s) => s.mode !== 'online').forEach((s) => { const k = place(s.campus, s.location); if (k) cnt[k] = (cnt[k] || 0) + 1; });
+    places = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]);
+  }
+  places = [...new Set(places.filter(Boolean))];
+  if (!places.length) places = [place(r.campus, r.location)].filter(Boolean);
+  return { done, total, day: days.length === 1 ? days[0] : null, places };
+}
+function subjectRow(r, sessions) {
+  const L = (vi, en) => (lang === 'vi' ? vi : en);
+  const f = subjectFacts(r, sessions);
+  const pct = f.total ? Math.min(100, Math.round((f.done / f.total) * 100)) : 0;
+  const rows = [
+    [L('Mã học phần', 'Course code'), r.subjectCode || '—'],
+    [t('lecturer'), (r.lecturers || []).map((l) => l.name).join(', ') || t('notAssigned')],
+    f.day != null ? [L('Buổi học', 'Class day'), t('dow')[f.day]] : null,
+    [L('Cơ sở – Phòng', 'Campus – Room'), f.places.join('; ') || '—'],
+  ].filter(Boolean);
+  return html`<a class="subj-row c-${roomColor(r)}" href="#/room/${r.id}/overview">
+    <span class="subj-ic">${icon('book', 20)}</span>
+    <div class="grow">
+      <b class="subj-name">${r.subjectName}</b>
+      <dl class="facts">${rows.map(([k, v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}
+        <dt>${L('Số tiết đã học', 'Periods done')}</dt>
+        <dd><span class="nowrap"><b>${f.done}</b>/${f.total || '—'}</span>${f.total ? html`<span class="meter" title="${pct}%"><i style="width:${pct}%"></i></span>` : ''}</dd>
+      </dl>
+    </div>
+    <span class="muted">${icon('chevR')}</span></a>`;
+}
+
 export async function subjectsPage(view) {
   await loadCtx();
+  if (isStudent()) return studentSubjects(view);
   const groups = ctx.courses.map((c) => ({ c, rooms: ctx.rooms.filter((r) => r.courseId === c.id) })).filter((g) => g.rooms.length);
   view.innerHTML = String(html`
     <div class="page-head"><div><h1>${isLecturer() ? t('nav_myClasses') : t('nav_subjects')}</h1><div class="muted">${t('appTagline')}</div></div></div>
@@ -116,6 +168,22 @@ export async function subjectsPage(view) {
       <div class="card-head"><h2>${icon('layers')} ${c.name}</h2>${statusPill(c.status)}<span class="muted small right">${fmtD(c.startDate)} – ${fmtD(c.endDate)}</span></div>
       <div class="subj-grid">${rooms.map((r) => subjCard(r, (r.lecturers || []).length ? ' · ' + r.lecturers.map((l) => l.name).join(', ') : ''))}</div>
     </div>`) : html`<div class="card">${empty()}</div>`}`);
+}
+
+async function studentSubjects(view) {
+  const L = (vi, en) => (lang === 'vi' ? vi : en);
+  const sessions = await feed('sessions', ctx.rooms);
+  const of = (r) => sessions.filter((s) => s.room.id === r.id);
+  const known = ctx.courses.map((c) => ({ c, rooms: ctx.rooms.filter((r) => r.courseId === c.id) })).filter((g) => g.rooms.length);
+  const other = ctx.rooms.filter((r) => !ctx.courseById[r.courseId]);
+  const groups = other.length ? [...known, { c: null, rooms: other }] : known;
+  view.innerHTML = String(html`
+    <div class="page-head"><div><h1>${t('nav_subjects')}</h1><div class="muted">${t('appTagline')}</div></div></div>
+    ${groups.length ? groups.map(({ c, rooms }) => html`<div class="card" style="margin-bottom:18px">
+      <div class="card-head">${c ? html`<h2>${icon('layers')} ${c.name}</h2>${statusPill(c.status)}<span class="muted small right">${fmtD(c.startDate)} – ${fmtD(c.endDate)}</span>` : html`<h2>${icon('layers')} ${L('Môn học khác', 'Other subjects')}</h2>`}</div>
+      <div class="subj-list">${rooms.map((r) => subjectRow(r, of(r)))}</div>
+    </div>`) : html`<div class="card">${empty()}</div>`}
+    <p class="muted xs">${L('Số tiết đã học được tính từ lịch học: mỗi buổi đã kết thúc tính theo thời lượng, 1 tiết = 50 phút.', 'Periods done are counted from the schedule: each finished session counts by its length, 1 period = 50 minutes.')}</p>`);
 }
 
 // ================= Lịch học =================

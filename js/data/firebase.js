@@ -170,3 +170,31 @@ export async function updateStudent(email, courseIds, patch) {
   for (const c of courseIds) batch.update(doc(db, 'courses', c, 'students', email), patch);
   await batch.commit();
 }
+
+// ---------------- Câu hỏi chung gửi Ban quản lý (admin) ----------------
+// inbox/{id}: { title, body, authorEmail, authorName, studentId, status, replyCount, lastReplyAt, createdAt }
+export async function listInbox({ mine } = {}) {
+  const c = collection(db, 'inbox');
+  return all(mine ? query(c, where('authorEmail', '==', state.profile.email)) : c);
+}
+export async function addInbox({ title, body }) {
+  const p = state.profile;
+  const ref = await addDoc(collection(db, 'inbox'), {
+    title, body, authorEmail: p.email, authorName: p.name || p.email, studentId: p.studentId || '',
+    status: 'open', replyCount: 0, lastReplyAt: null, createdAt: serverTimestamp(),
+  });
+  return ref.id;
+}
+export const listInboxReplies = (id) => all(collection(db, 'inbox', id, 'replies'));
+export async function addInboxReply(id, body, { asStaff }) {
+  const p = state.profile;
+  await addDoc(collection(db, 'inbox', id, 'replies'), {
+    body, authorEmail: p.email, authorName: p.name || p.email, authorRole: p.role, createdAt: serverTimestamp(),
+  });
+  await updateDoc(doc(db, 'inbox', id), { status: asStaff ? 'answered' : 'open', replyCount: increment(1), lastReplyAt: serverTimestamp() });
+}
+export async function deleteInbox(id) {
+  const replies = await listInboxReplies(id);
+  await Promise.all(replies.map((r) => deleteDoc(doc(db, 'inbox', id, 'replies', r.id))));
+  await deleteDoc(doc(db, 'inbox', id));
+}

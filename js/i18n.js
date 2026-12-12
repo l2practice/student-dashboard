@@ -26,7 +26,7 @@ const VI = {
   demoReset: 'Khôi phục dữ liệu demo', demoBadge: 'DEMO',
   // menu
   nav_home: 'Trang chủ', nav_subjects: 'Môn học', nav_schedule: 'Lịch học', nav_announcements: 'Thông báo',
-  nav_materials: 'Tài liệu', nav_qa: 'Hỏi đáp', nav_myClasses: 'Lớp học của tôi', nav_studentQa: 'Câu hỏi sinh viên',
+  nav_materials: 'Tài liệu', nav_qa: 'Hỏi đáp', nav_myClasses: 'Lớp học của tôi', nav_studentQa: 'Câu hỏi sinh viên', nav_inbox: 'Câu hỏi chung',
   nav_overview: 'Tổng quan', nav_courses: 'Quản lý khóa học', nav_rooms: 'Quản lý môn học', nav_assign: 'Phân công giảng dạy',
   nav_students: 'Quản lý sinh viên', nav_lecturers: 'Quản lý giảng viên', nav_import: 'Nhập dữ liệu', nav_settings: 'Cài đặt hệ thống',
   navGroupStudy: 'Học tập', navGroupTeach: 'Giảng dạy', navGroupAdmin: 'Quản trị hệ thống',
@@ -129,7 +129,7 @@ const EN = {
   demoTitle: 'Demo mode', demoSub: 'Firebase is not configured — pick a role to try it out. Data is stored in this browser only.',
   demoReset: 'Reset demo data', demoBadge: 'DEMO',
   nav_home: 'Home', nav_subjects: 'Subjects', nav_schedule: 'Schedule', nav_announcements: 'Announcements',
-  nav_materials: 'Materials', nav_qa: 'Q&A', nav_myClasses: 'My classes', nav_studentQa: 'Student questions',
+  nav_materials: 'Materials', nav_qa: 'Q&A', nav_myClasses: 'My classes', nav_studentQa: 'Student questions', nav_inbox: 'General questions',
   nav_overview: 'Overview', nav_courses: 'Courses', nav_rooms: 'Subjects', nav_assign: 'Teaching assignments',
   nav_students: 'Students', nav_lecturers: 'Lecturers', nav_import: 'Import data', nav_settings: 'Settings',
   navGroupStudy: 'Learning', navGroupTeach: 'Teaching', navGroupAdmin: 'Administration',
