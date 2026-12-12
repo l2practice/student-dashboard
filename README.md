@@ -12,9 +12,9 @@ Web app cho các khóa **Đào tạo thường xuyên ngành Sư phạm Tiếng 
 
 | Vai trò | Chức năng |
 |---|---|
-| **Sinh viên** | Dashboard: các môn đang học, lịch sắp tới, thông báo mới, tài liệu mới, câu hỏi đã được trả lời · Lịch **Tuần/Tháng** · Trang môn học: Tổng quan, Thông báo, Lịch học, Tài liệu, Hỏi đáp · Tìm câu hỏi đã có trước khi hỏi · Email khi giảng viên trả lời |
-| **Giảng viên** | Dashboard: môn được phân công, số câu hỏi chờ trả lời, lịch giảng · Đăng/sửa thông báo · Thêm lịch học (lặp hằng tuần) · Tải tài liệu (Drive) hoặc dán link · Trả lời câu hỏi · Danh sách sinh viên · **Xuất Excel điểm danh** theo buổi (có mặt / vắng / đi trễ / ghi chú) · Email khi có câu hỏi mới |
-| **GV admin** | Tổng quan hệ thống · Tạo và sửa khóa học · Thêm môn (phòng) · Phân công một hoặc nhiều giảng viên cho mỗi môn · Quản lý giảng viên, sinh viên · **Nhập Excel** có xem trước và báo lỗi từng dòng · Kết thúc, lưu trữ hoặc mở lại khóa · Sao lưu Google Sheet |
+| **Sinh viên** | Dashboard: các môn đang học, lịch sắp tới, thông báo mới, tài liệu mới, câu hỏi đã được trả lời · Lịch **Tuần/Tháng** · Trang môn học: Tổng quan, Thông báo, Lịch học, Tài liệu, Hỏi đáp · Tìm câu hỏi đã có trước khi hỏi · Email khi giảng viên trả lời · **Câu hỏi chung** gửi Ban quản lý (admin nhận email) |
+| **Giảng viên** | Dashboard: môn được phân công, số câu hỏi chờ trả lời, lịch giảng · Đăng/sửa thông báo · Thêm lịch học (lặp hằng tuần) · Tải tài liệu (Drive) hoặc dán link · Trả lời câu hỏi · Danh sách sinh viên · **Xuất Excel điểm danh** theo buổi (có mặt / vắng / đi trễ / ghi chú) · Email khi có câu hỏi mới · Xem câu hỏi chung được admin chia sẻ (chỉ xem) |
+| **GV admin** | Tổng quan hệ thống · Tạo và sửa khóa học · Thêm môn (phòng) · Phân công một hoặc nhiều giảng viên cho mỗi môn · Quản lý giảng viên, sinh viên · **Nhập Excel** có xem trước và báo lỗi từng dòng · Kết thúc, lưu trữ hoặc mở lại khóa · Sao lưu Google Sheet · Trả lời **câu hỏi chung** và chia sẻ cho giảng viên |
 
 Giao diện song ngữ Việt/Anh (công tắc kiểu iOS ở thanh trên cùng) và responsive cho điện thoại.
 
@@ -26,7 +26,7 @@ GitHub Pages (HTML/CSS/JS thuần, không build)
    ├──────────────► Firestore  ◄── firestore.rules (phân quyền phía máy chủ)
    │
    └─ ID token ───► Google Apps Script Web App
-                      ├─ MailApp: email câu hỏi mới / câu trả lời
+                      ├─ MailApp: email câu hỏi mới / câu trả lời / chia sẻ cho GV
                       ├─ DriveApp: lưu tài liệu tải lên
                       └─ Sao lưu Firestore → Google Sheet (hằng ngày + thủ công)
 ```
@@ -43,6 +43,8 @@ rooms/{roomId}/sessions/{id}        date, start, end, mode, location, topic, lin
 rooms/{roomId}/materials/{id}       title, folder, url, type, size
 rooms/{roomId}/questions/{id}       title, body, authorEmail, status: open|answered, replyCount
 rooms/{roomId}/questions/{id}/replies/{id}  body, authorEmail, authorRole
+inbox/{id}                           câu hỏi chung SV gửi admin: title, body, authorEmail, status, replyCount, sharedWith[] (GV được chia sẻ)
+inbox/{id}/replies/{id}             body, authorEmail, authorRole
 ```
 
 Mỗi **phòng** là một cặp *khóa × môn*. Sinh viên thuộc phòng khi khóa của phòng nằm trong `courseIds` của sinh viên. Giảng viên quản lý phòng khi email của họ nằm trong `lecturerEmails` của phòng.

@@ -1,7 +1,8 @@
 // Câu hỏi chung: sinh viên gửi cho Ban quản lý (admin), không gửi cho giảng viên môn nào.
-// SV: hỏi từ Trang chủ, xem câu hỏi của mình ở #/inbox. Admin: xem và trả lời mọi câu hỏi ở #/inbox.
+// SV: hỏi từ Trang chủ, xem câu hỏi của mình ở #/inbox. Admin: xem và trả lời mọi câu hỏi ở #/inbox,
+// có thể chia sẻ câu hỏi cho giảng viên để nắm thông tin. GV: chỉ xem các câu hỏi được chia sẻ.
 import { api, notifyInbox } from '../data/index.js';
-import { state, isAdmin, isStudent } from '../state.js';
+import { state, isAdmin, isStudent, isLecturer } from '../state.js';
 import { t, lang } from '../i18n.js';
 import { html, icon, avatar, richText, empty, on, openModal, formData, toast, showError, confirmBox, fmtDT, relTime } from '../ui.js';
 
@@ -9,7 +10,7 @@ const L = (vi, en) => (lang === 'vi' ? vi : en);
 export const inboxTitle = () => L('Câu hỏi chung', 'General questions');
 const byActivity = (a, b) => (b.lastReplyAt || b.createdAt || 0) - (a.lastReplyAt || a.createdAt || 0);
 
-export const loadInbox = async () => (await api.listInbox({ mine: !isAdmin() })).sort(byActivity);
+export const loadInbox = async () => (await api.listInbox(isAdmin() ? {} : isLecturer() ? { shared: true } : { mine: true })).sort(byActivity);
 
 /** Hộp thoại đặt câu hỏi chung; trả về id câu hỏi mới (hoặc undefined khi hủy). */
 export function askAdmin() {
@@ -54,6 +55,7 @@ export async function inboxPage(view, [sub] = []) {
   view.innerHTML = String(html`
     <div class="page-head"><div><h1>${inboxTitle()}</h1><div class="muted">${isAdmin()
       ? L('Câu hỏi sinh viên gửi Ban quản lý (không thuộc môn nào).', 'Questions students sent to the programme office (not tied to a subject).')
+      : isLecturer() ? L('Câu hỏi chung Ban quản lý chia sẻ để thầy/cô nắm thông tin.', 'General questions the programme office shared with you for information.')
       : L('Câu hỏi bạn gửi Ban quản lý (admin).', 'Questions you sent to the programme office.')}</div></div>
       ${isStudent() ? html`<div class="actions"><button class="btn btn-primary" data-act="ask-admin">${icon('edit', 16)} ${L('Đặt câu hỏi chung', 'Ask a general question')}</button></div>` : ''}</div>
     <div class="qa">
@@ -72,8 +74,9 @@ export async function inboxPage(view, [sub] = []) {
     view.querySelector('[data-list]').innerHTML = String(shown.length ? html`${shown.map((x) => html`
       <a class="q-item ${x.id === sub ? 'on' : ''}" href="#/inbox/${x.id}">
         <div class="row" style="align-items:flex-start"><b class="grow">${x.title}</b><span class="pill pill-${x.status}">${t('q_' + x.status)}</span></div>
-        <div class="meta">${isAdmin() ? html`<span>${x.authorName}${x.studentId ? ` · ${x.studentId}` : ''}</span>` : ''}<span>${relTime(x.createdAt)}</span>${x.replyCount ? html`<span>${icon('message', 12)} ${x.replyCount}</span>` : ''}</div>
-      </a>`)}` : empty(t('noQuestions'), 'message'));
+        <div class="meta">${!isStudent() ? html`<span>${x.authorName}${x.studentId ? ` · ${x.studentId}` : ''}</span>` : ''}<span>${relTime(x.createdAt)}</span>${x.replyCount ? html`<span>${icon('message', 12)} ${x.replyCount}</span>` : ''}</div>
+        ${isAdmin() && x.sharedWith?.length ? html`<div class="meta"><span>${icon('share', 12)} ${L('Đã chia sẻ', 'Shared')}: ${x.sharedWith.length} ${L('GV', 'lecturer(s)')}</span></div>` : ''}
+      </a>`)}` : empty(isLecturer() ? L('Chưa có câu hỏi nào được chia sẻ', 'Nothing shared with you yet') : t('noQuestions'), 'message'));
   };
   drawList();
   view.addEventListener('click', (e) => { const b = e.target.closest('[data-st]'); if (b) { f.status = b.dataset.st; drawList(); } });
@@ -83,37 +86,89 @@ export async function inboxPage(view, [sub] = []) {
 }
 
 async function thread(el, question) {
-  const replies = (await api.listInboxReplies(question.id)).sort((a, b) => a.createdAt - b.createdAt);
-  const staff = isAdmin();
+  const admin = isAdmin();
+  const [replies, lecturers] = await Promise.all([
+    api.listInboxReplies(question.id).then((r) => r.sort((a, b) => a.createdAt - b.createdAt)),
+    admin ? api.listUsers({ role: 'lecturer' }).catch(() => []) : [],
+  ]);
+  const staffView = !isStudent();
   const mine = question.authorEmail === state.profile.email;
-  const canDelete = staff || (mine && !question.replyCount);
-  const msg = (who, role, ms, body, isStaff) => html`<div class="msg ${isStaff ? 'staff' : ''}">${avatar(who, isStaff ? 'orange' : '')}
+  const canDelete = admin || (mine && !question.replyCount);
+  const shared = question.sharedWith || [];
+  const nameOf = (e) => lecturers.find((u) => u.email === e)?.name || e;
+  const msg = (who, ms, body, isStaff) => html`<div class="msg ${isStaff ? 'staff' : ''}">${avatar(who, isStaff ? 'orange' : '')}
     <div class="bubble"><div class="who"><b>${who}</b>${isStaff ? html`<span class="pill pill-orange">${L('Ban quản lý', 'Programme office')}</span>` : ''}<small>${fmtDT(ms)}</small></div><div class="rich">${richText(body)}</div></div></div>`;
   el.innerHTML = String(html`
     <div class="card-head" style="align-items:flex-start"><div class="grow"><h2>${question.title}</h2>
-        ${staff ? html`<div class="muted small">${question.authorName}${question.studentId ? ` · ${question.studentId}` : ''} · ${question.authorEmail}</div>` : ''}</div>
+        ${staffView ? html`<div class="muted small">${question.authorName}${question.studentId ? ` · ${question.studentId}` : ''} · ${question.authorEmail}</div>` : ''}</div>
       <span class="pill pill-${question.status}">${t('q_' + question.status)}</span>
       ${canDelete ? html`<button class="icon-btn danger" data-act="del-q" title="${t('delete')}">${icon('trash', 16)}</button>` : ''}</div>
+    ${isLecturer() ? html`<div class="notice">${icon('share', 16)} ${L('Ban quản lý chia sẻ câu hỏi này để thầy/cô nắm thông tin (chỉ xem, không cần trả lời).', 'Shared by the programme office for your information (read-only, no reply needed).')}</div>` : ''}
+    ${admin && shared.length ? html`<div class="share-list">${icon('share', 14)} <span class="muted small">${L('Đã chia sẻ với', 'Shared with')}:</span>
+      ${shared.map((e) => html`<span class="pill" title="${e}">${nameOf(e)}</span>`)}</div>` : ''}
     <div class="thread">
-      ${msg(question.authorName, 'student', question.createdAt, question.body, false)}
-      ${replies.map((r) => msg(r.authorName, r.authorRole, r.createdAt, r.body, r.authorRole === 'admin'))}
+      ${msg(question.authorName, question.createdAt, question.body, false)}
+      ${replies.map((r) => msg(r.authorName, r.createdAt, r.body, r.authorRole === 'admin'))}
     </div>
-    ${staff || mine ? html`<form data-reply class="mt">
-      <textarea class="input" name="body" rows="4" required placeholder="${staff ? t('replyPh') : t('followUpPh')}"></textarea>
-      <div class="row mt" style="justify-content:flex-end"><button class="btn btn-primary">${icon('send', 15)} ${staff ? t('sendReply') : t('send')}</button></div>
+    ${admin || mine ? html`<form data-reply class="mt">
+      <textarea class="input" name="body" rows="4" placeholder="${admin ? t('replyPh') : t('followUpPh')}"></textarea>
+      ${admin ? html`<details class="share-box" data-share>
+        <summary>${icon('share', 15)} ${L('Chia sẻ cho giảng viên để nắm thông tin', 'Share with lecturers for information')} <b data-share-count></b></summary>
+        <p class="muted small">${L('Giảng viên được chọn nhận email (câu hỏi + câu trả lời) và xem được câu hỏi này trong mục Câu hỏi chung, nhưng không trả lời. Có thể chỉ chia sẻ mà không cần nhập trả lời.',
+          'Selected lecturers get an email (question + answer) and can view this question under General questions, read-only. You can share without writing a reply.')}</p>
+        <input class="input" data-share-q placeholder="${L('Tìm giảng viên…', 'Search lecturers…')}">
+        <div class="share-pick">${lecturers.length ? lecturers.sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email, 'vi')).map((u) => html`
+          <label class="check" data-name="${`${u.name || ''} ${u.email}`.toLowerCase()}"><input type="checkbox" name="share" value="${u.email}" ${shared.includes(u.email) ? 'checked disabled' : ''}>
+            <span><b>${u.name || u.email}</b> <span class="muted small">${u.email}</span>${shared.includes(u.email) ? html` <span class="pill pill-answered">${L('đã chia sẻ', 'shared')}</span>` : ''}</span></label>`)
+          : html`<div class="muted small">${L('Chưa có tài khoản giảng viên.', 'No lecturer accounts yet.')}</div>`}</div>
+        <label class="field"><span>${L('Ghi chú cho giảng viên (tùy chọn, chỉ có trong email)', 'Note to lecturers (optional, email only)')}</span>
+          <input class="input" name="note" maxlength="500"></label>
+      </details>` : ''}
+      <div class="row mt" style="justify-content:flex-end"><button class="btn btn-primary" data-submit>${icon('send', 15)} <span>${admin ? t('sendReply') : t('send')}</span></button></div>
     </form>` : ''}`);
-  el.querySelector('[data-reply]')?.addEventListener('submit', async (e) => {
+  const form = el.querySelector('[data-reply]');
+  const picked = () => [...el.querySelectorAll('input[name=share]:checked:not(:disabled)')].map((i) => i.value);
+  const syncLabel = () => {
+    if (!admin) return;
+    const n = picked().length, hasBody = !!form.body.value.trim();
+    el.querySelector('[data-share-count]').textContent = n ? `(${n})` : '';
+    el.querySelector('[data-submit] span').textContent = !n ? t('sendReply')
+      : hasBody ? L(`Gửi trả lời & chia sẻ (${n})`, `Reply & share (${n})`) : L(`Chia sẻ (${n})`, `Share (${n})`);
+  };
+  form?.addEventListener('input', (e) => {
+    if (e.target.matches('[data-share-q]')) {
+      const s = e.target.value.toLowerCase().trim();
+      el.querySelectorAll('.share-pick .check').forEach((c) => { c.hidden = !!s && !c.dataset.name.includes(s); });
+    }
+    syncLabel();
+  });
+  form?.addEventListener('change', syncLabel);
+  form?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const body = e.target.body.value.trim();
-    if (!body) return;
-    e.target.querySelector('button').disabled = true;
+    const body = form.body.value.trim();
+    const share = admin ? picked() : [];
+    if (!body && !share.length) { form.body.focus(); return toast(L('Nhập nội dung trả lời hoặc chọn giảng viên để chia sẻ.', 'Write a reply or pick lecturers to share with.'), 'err'); }
+    const btn = form.querySelector('[data-submit]');
+    btn.disabled = true;
     try {
-      await api.addInboxReply(question.id, body, { asStaff: staff });
-      notifyInbox('notifyInboxReply', question.id);
-      toast(staff ? t('replySent') : t('saved'));
-      Object.assign(question, { status: staff ? 'answered' : 'open', replyCount: (question.replyCount || 0) + 1 });
+      if (body) {
+        await api.addInboxReply(question.id, body, { asStaff: admin });
+        Object.assign(question, { status: admin ? 'answered' : 'open', replyCount: (question.replyCount || 0) + 1 });
+      }
+      if (share.length) {
+        await api.shareInbox(question.id, share);
+        question.sharedWith = [...new Set([...shared, ...share])];
+      }
+      // Gửi tuần tự: email trả lời cho SV trước, rồi email chia sẻ (kèm câu trả lời mới nhất) cho GV.
+      (async () => {
+        if (body) await notifyInbox('notifyInboxReply', question.id);
+        if (share.length) await notifyInbox('notifyInboxShare', question.id, { note: form.note?.value.trim() || '' });
+      })();
+      toast(body && share.length ? L(`Đã trả lời và chia sẻ cho ${share.length} giảng viên.`, `Replied and shared with ${share.length} lecturer(s).`)
+        : share.length ? L(`Đã chia sẻ cho ${share.length} giảng viên.`, `Shared with ${share.length} lecturer(s).`)
+        : admin ? t('replySent') : t('saved'));
       thread(el, question);
-    } catch (err) { showError(err); e.target.querySelector('button').disabled = false; }
+    } catch (err) { showError(err); btn.disabled = false; }
   });
   el.querySelector('[data-act=del-q]')?.addEventListener('click', async () => {
     if (!(await confirmBox(question.title))) return;

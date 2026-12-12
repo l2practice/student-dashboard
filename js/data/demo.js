@@ -254,8 +254,13 @@ let db = load();
 // ---------------- Câu hỏi chung gửi Ban quản lý (admin) ----------------
 const inbox = () => (db.inbox ||= {});
 const inboxReplies = (id) => ((db.inboxReplies ||= {})[id] ||= {});
-export const listInbox = ({ mine } = {}) => wait(Object.entries(inbox()).map(([id, x]) => ({ id, ...x }))
-  .filter((x) => !mine || x.authorEmail === state.profile.email));
+export const listInbox = ({ mine, shared } = {}) => wait(Object.entries(inbox()).map(([id, x]) => ({ id, ...x }))
+  .filter((x) => (!mine || x.authorEmail === state.profile.email) && (!shared || (x.sharedWith || []).includes(state.profile.email))));
+export async function shareInbox(id, emails) {
+  const q = inbox()[id];
+  q.sharedWith = [...new Set([...(q.sharedWith || []), ...emails])];
+  persist();
+}
 export async function addInbox({ title, body }) {
   const p = state.profile, id = uid();
   inbox()[id] = { title, body, authorEmail: p.email, authorName: p.name, studentId: p.studentId || '', status: 'open', replyCount: 0, lastReplyAt: null, createdAt: Date.now() };

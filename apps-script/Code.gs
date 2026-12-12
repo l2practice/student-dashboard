@@ -46,6 +46,7 @@ function doPost(e) {
       case 'notifyReply': out = notifyReply_(email, user, req); break;
       case 'notifyInbox': out = notifyInbox_(email, user, req); break;
       case 'notifyInboxReply': out = notifyInboxReply_(email, user, req); break;
+      case 'notifyInboxShare': out = notifyInboxShare_(email, user, req); break;
       case 'upload': out = upload_(email, user, req); break;
       case 'backup':
         if (user.role !== 'admin') throw new Error('Chỉ GV admin được sao lưu');
@@ -242,6 +243,7 @@ function removeFromRooms_(email) {
 }
 
 // ============================ Email ============================
+// Mọi email chỉ để báo tin (kèm trích đoạn); nội dung đầy đủ nằm trong ứng dụng.
 function notifyQuestion_(email, user, req) {
   const room = mustRoom_(req.roomId);
   const qPath = 'rooms/' + req.roomId + '/questions/' + req.questionId;
@@ -250,11 +252,12 @@ function notifyQuestion_(email, user, req) {
   if (q.authorEmail !== email) throw new Error('Không có quyền');
   if (q.notifiedAt) return { skipped: 'already' };
   const to = (room.lecturerEmails || []).filter(Boolean);
-  if (to.length) {
-    sendMail_(to, '[DNU Learn] Câu hỏi mới – ' + room.subjectName + ': ' + q.title,
-      'Có câu hỏi mới trong lớp <b>' + esc_(room.subjectName) + '</b> (' + esc_(room.courseCode || '') + ').',
-      q.authorName + ' hỏi:', q.title, q.body, link_(req.roomId, req.questionId), 'Mở câu hỏi và trả lời');
-  }
+  if (to.length) mail_(to, '[DNU Learn] Câu hỏi mới – ' + room.subjectName + ': ' + q.title, {
+    heading: 'Câu hỏi mới', badge: room.subjectName + (room.courseCode ? ' · ' + room.courseCode : ''),
+    intro: 'Sinh viên vừa đặt câu hỏi trong môn bạn phụ trách.',
+    blocks: [{ who: studentLabel_(q), title: q.title, body: q.body, kind: 'student' }],
+    url: link_(req.roomId, req.questionId), cta: 'Mở câu hỏi và trả lời',
+  });
   fsPatch_(qPath, { notifiedAt: new Date() });
   return { sent: to.length };
 }
@@ -270,17 +273,23 @@ function notifyReply_(email, user, req) {
   const last = replies[replies.length - 1];
   if (!last || last.authorEmail !== email) throw new Error('Không có quyền');
   const isStaff = user.role === 'admin' || (room.lecturerEmails || []).indexOf(email) >= 0;
+  const badge = room.subjectName + (room.courseCode ? ' · ' + room.courseCode : '');
+  const asked = { who: studentLabel_(q), title: q.title, body: q.body, kind: 'quote' };
   let to;
   if (isStaff) {
     to = [q.authorEmail];
-    sendMail_(to, '[DNU Learn] Giảng viên đã trả lời: ' + q.title,
-      'Câu hỏi của bạn trong lớp <b>' + esc_(room.subjectName) + '</b> đã có phản hồi.',
-      last.authorName + ' trả lời:', q.title, last.body, link_(req.roomId, req.questionId), 'Xem câu trả lời');
+    mail_(to, '[DNU Learn] Giảng viên đã trả lời: ' + q.title, {
+      heading: 'Câu hỏi của bạn đã có trả lời', badge: badge, intro: 'Chào ' + (q.authorName || 'bạn') + ', giảng viên đã trả lời câu hỏi của bạn.',
+      blocks: [asked, { who: last.authorName + ' · Giảng viên', body: last.body, kind: 'staff' }],
+      url: link_(req.roomId, req.questionId), cta: 'Xem câu trả lời',
+    });
   } else if (email === q.authorEmail) {
     to = (room.lecturerEmails || []).filter(Boolean);
-    if (to.length) sendMail_(to, '[DNU Learn] Sinh viên hỏi thêm: ' + q.title,
-      'Sinh viên vừa hỏi thêm trong lớp <b>' + esc_(room.subjectName) + '</b>.',
-      last.authorName + ' viết:', q.title, last.body, link_(req.roomId, req.questionId), 'Mở câu hỏi');
+    if (to.length) mail_(to, '[DNU Learn] Sinh viên hỏi thêm: ' + q.title, {
+      heading: 'Sinh viên hỏi thêm', badge: badge, intro: 'Sinh viên vừa hỏi thêm trong một câu hỏi của môn bạn phụ trách.',
+      blocks: [asked, { who: studentLabel_(q), body: last.body, kind: 'student' }],
+      url: link_(req.roomId, req.questionId), cta: 'Mở câu hỏi',
+    });
   } else throw new Error('Không có quyền');
   fsPatch_(qPath, { notifiedReplies: count });
   return { sent: to.length };
@@ -296,6 +305,7 @@ function adminEmails_() {
   return res.filter((r) => r.document).map((r) => r.document.name.split('/').pop());
 }
 const inboxLink_ = (id) => appUrl_() + '#/inbox/' + encodeURIComponent(id);
+const studentLabel_ = (q) => (q.authorName || q.authorEmail) + (q.studentId ? ' · ' + q.studentId : '');
 
 function notifyInbox_(email, user, req) {
   const path = 'inbox/' + req.inboxId;
@@ -304,9 +314,12 @@ function notifyInbox_(email, user, req) {
   if (q.authorEmail !== email) throw new Error('Không có quyền');
   if (q.notifiedAt) return { skipped: 'already' };
   const to = adminEmails_();
-  if (to.length) sendMail_(to, '[DNU Learn] Câu hỏi chung: ' + q.title,
-    'Sinh viên vừa gửi câu hỏi chung cho Ban quản lý.',
-    q.authorName + (q.studentId ? ' (' + q.studentId + ')' : '') + ' hỏi:', q.title, q.body, inboxLink_(req.inboxId), 'Mở câu hỏi và trả lời');
+  if (to.length) mail_(to, '[DNU Learn] Câu hỏi chung: ' + q.title, {
+    heading: 'Câu hỏi chung mới', badge: 'Gửi Ban quản lý',
+    intro: 'Sinh viên vừa gửi câu hỏi chung cho Ban quản lý chương trình.',
+    blocks: [{ who: studentLabel_(q) + ' · ' + q.authorEmail, title: q.title, body: q.body, kind: 'student' }],
+    url: inboxLink_(req.inboxId), cta: 'Mở câu hỏi và trả lời',
+  });
   fsPatch_(path, { notifiedAt: new Date() });
   return { sent: to.length };
 }
@@ -320,35 +333,107 @@ function notifyInboxReply_(email, user, req) {
   const replies = fsList_(path + '/replies').sort((a, b) => toMs_(a.createdAt) - toMs_(b.createdAt));
   const last = replies[replies.length - 1];
   if (!last || last.authorEmail !== email) throw new Error('Không có quyền');
+  const asked = { who: studentLabel_(q), title: q.title, body: q.body, kind: 'quote' };
   let to;
   if (user.role === 'admin') {
     to = [q.authorEmail];
-    sendMail_(to, '[DNU Learn] Ban quản lý đã trả lời: ' + q.title, 'Câu hỏi chung của bạn đã có phản hồi.',
-      last.authorName + ' trả lời:', q.title, last.body, inboxLink_(req.inboxId), 'Xem câu trả lời');
+    mail_(to, '[DNU Learn] Ban quản lý đã trả lời: ' + q.title, {
+      heading: 'Câu hỏi của bạn đã có trả lời', badge: 'Câu hỏi chung',
+      intro: 'Chào ' + (q.authorName || 'bạn') + ', Ban quản lý chương trình đã trả lời câu hỏi của bạn.',
+      blocks: [asked, { who: last.authorName + ' · Ban quản lý', body: last.body, kind: 'staff' }],
+      url: inboxLink_(req.inboxId), cta: 'Xem câu trả lời',
+    });
   } else if (email === q.authorEmail) {
     to = adminEmails_();
-    if (to.length) sendMail_(to, '[DNU Learn] Sinh viên hỏi thêm: ' + q.title, 'Sinh viên vừa hỏi thêm trong câu hỏi chung.',
-      last.authorName + ' viết:', q.title, last.body, inboxLink_(req.inboxId), 'Mở câu hỏi');
+    if (to.length) mail_(to, '[DNU Learn] Sinh viên hỏi thêm: ' + q.title, {
+      heading: 'Sinh viên hỏi thêm', badge: 'Câu hỏi chung', intro: 'Sinh viên vừa hỏi thêm trong một câu hỏi chung.',
+      blocks: [asked, { who: studentLabel_(q), body: last.body, kind: 'student' }],
+      url: inboxLink_(req.inboxId), cta: 'Mở câu hỏi',
+    });
   } else throw new Error('Không có quyền');
   fsPatch_(path, { notifiedReplies: count });
   return { sent: (to || []).length };
 }
 
+/**
+ * Admin chia sẻ câu hỏi chung cho giảng viên (để nắm thông tin, không cần trả lời).
+ * Web app ghi inbox.sharedWith (rules chỉ cho admin); ở đây gửi email cho người mới được thêm
+ * (sharedWith − sharedNotified), chỉ gửi cho tài khoản giảng viên/admin có thật.
+ */
+function notifyInboxShare_(email, user, req) {
+  if (user.role !== 'admin') throw new Error('Chỉ admin được chia sẻ câu hỏi chung');
+  const path = 'inbox/' + req.inboxId;
+  const q = req.inboxId && fsGet_(path);
+  if (!q) throw new Error('Không tìm thấy câu hỏi');
+  const done = q.sharedNotified || [];
+  const fresh = (q.sharedWith || []).filter((e) => done.indexOf(e) < 0);
+  if (!fresh.length) return { skipped: 'already' };
+  const staff = fresh.filter((e) => { const u = fsGet_('users/' + e); return u && (u.role === 'lecturer' || u.role === 'admin'); });
+  const replies = fsList_(path + '/replies').sort((a, b) => toMs_(a.createdAt) - toMs_(b.createdAt));
+  const lastStaff = replies.filter((r) => r.authorRole === 'admin').pop();
+  const blocks = [{ who: studentLabel_(q), title: q.title, body: q.body, kind: lastStaff ? 'quote' : 'student' }];
+  if (lastStaff) blocks.push({ who: lastStaff.authorName + ' · Ban quản lý', body: lastStaff.body, kind: 'staff' });
+  if (staff.length) mail_(staff, '[DNU Learn] Chia sẻ để nắm thông tin: ' + q.title, {
+    heading: 'Ban quản lý chia sẻ một câu hỏi', badge: 'Để biết · không cần trả lời',
+    intro: (user.name || email) + ' chia sẻ câu hỏi chung của sinh viên' + (lastStaff ? ' và câu trả lời' : '') +
+      ' để thầy/cô nắm thông tin.',
+    note: req.note ? String(req.note).slice(0, 1000) : '',
+    blocks: blocks, url: inboxLink_(req.inboxId), cta: 'Xem trên DNU Learn',
+  });
+  fsPatch_(path, { sharedNotified: done.concat(fresh) });
+  return { sent: staff.length };
+}
+
 function link_(roomId, qid) { return appUrl_() + '#/room/' + encodeURIComponent(roomId) + '/qa/' + encodeURIComponent(qid); }
 
-/** Email chỉ để báo tin; nội dung đầy đủ nằm trong ứng dụng. */
-function sendMail_(to, subject, intro, who, title, body, url, cta) {
-  const snippet = String(body || '').slice(0, 400) + (String(body || '').length > 400 ? '…' : '');
-  const html =
-    '<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#1d2939">' +
-    '<div style="background:#3a5372;color:#fff;padding:14px 20px;border-radius:12px 12px 0 0;font-weight:bold">DNU Learn · Trường Đại học Đồng Nai</div>' +
-    '<div style="border:1px solid #e5eaf1;border-top:0;padding:20px;border-radius:0 0 12px 12px">' +
-    '<p>' + intro + '</p><p style="color:#667085;margin-bottom:4px">' + esc_(who) + '</p>' +
-    '<div style="background:#f3f6fb;border-left:3px solid #f26a35;padding:12px 14px;border-radius:8px"><b>' + esc_(title) + '</b><br>' +
-    esc_(snippet).replace(/\n/g, '<br>') + '</div>' +
-    '<p style="margin:22px 0"><a href="' + url + '" style="background:#f26a35;color:#fff;padding:11px 18px;border-radius:8px;text-decoration:none;font-weight:bold">' + esc_(cta) + '</a></p>' +
-    '<p style="color:#98a2b3;font-size:12px">Email tự động từ DNU Learn — vui lòng không trả lời email này.</p></div></div>';
-  MailApp.sendEmail({ to: to.join(','), subject: subject, htmlBody: html, name: 'DNU Learn' });
+/**
+ * Dựng và gửi email HTML (bảng + style inline để hiển thị đúng trên Gmail/Outlook/điện thoại).
+ * o = { heading, badge, intro, note, blocks: [{ who, title?, body, kind: student|staff|quote }], url, cta }
+ */
+function mail_(to, subject, o) {
+  MailApp.sendEmail({ to: to.join(','), subject: subject, htmlBody: mailHtml_(o), body: mailText_(o), name: 'DNU Learn' });
+}
+function mailHtml_(o) {
+  const clip = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n) + '…' : s; };
+  const para = (s) => esc_(s).replace(/\n/g, '<br>');
+  const color = { student: '#f26a35', staff: '#2f9e6b', quote: '#c4cdd9' };
+  const block = (b) =>
+    '<tr><td style="padding:0 0 14px">' +
+    '<div style="font-size:12px;color:#667085;margin:0 0 6px">' + esc_(b.who) + '</div>' +
+    '<div style="background:' + (b.kind === 'quote' ? '#f7f9fc' : b.kind === 'staff' ? '#eefaf4' : '#fff6f1') +
+    ';border-left:4px solid ' + color[b.kind || 'student'] + ';border-radius:10px;padding:14px 16px;color:' + (b.kind === 'quote' ? '#475467' : '#1d2939') + ';font-size:14px;line-height:1.55">' +
+    (b.title ? '<div style="font-weight:bold;font-size:15px;margin:0 0 6px;color:#1d2939">' + esc_(b.title) + '</div>' : '') +
+    para(clip(b.body, b.kind === 'quote' ? 300 : 1500)) + '</div></td></tr>';
+  return '<!doctype html><html><body style="margin:0;padding:0;background:#eef2f7">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef2f7;padding:24px 12px;font-family:\'Segoe UI\',Arial,sans-serif">' +
+    '<tr><td align="center"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px">' +
+    // Đầu thư
+    '<tr><td style="background:#3a5372;border-radius:14px 14px 0 0;padding:18px 24px">' +
+    '<table role="presentation" width="100%"><tr><td style="color:#fff;font-size:18px;font-weight:bold">' +
+    '<span style="display:inline-block;width:30px;height:30px;line-height:30px;text-align:center;background:#f26a35;border-radius:8px;margin-right:8px;font-size:15px">D</span>DNU Learn</td>' +
+    '<td align="right" style="color:#c9d6e6;font-size:12px">Trường Đại học Đồng Nai</td></tr></table></td></tr>' +
+    // Thân thư
+    '<tr><td style="background:#fff;padding:24px 24px 8px">' +
+    (o.badge ? '<div style="display:inline-block;background:#fff1ea;color:#c2410c;font-size:12px;font-weight:bold;padding:4px 10px;border-radius:999px;margin-bottom:10px">' + esc_(o.badge) + '</div>' : '') +
+    '<div style="font-size:21px;font-weight:bold;color:#1d2939;margin:0 0 6px">' + esc_(o.heading) + '</div>' +
+    '<div style="font-size:14px;color:#475467;line-height:1.55;margin:0 0 18px">' + esc_(o.intro) + '</div>' +
+    (o.note ? '<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px 14px;font-size:13px;color:#92400e;margin:0 0 16px"><b>Ghi chú:</b> ' + para(o.note) + '</div>' : '') +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0">' + o.blocks.map(block).join('') + '</table>' +
+    '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 22px"><tr><td style="background:#f26a35;border-radius:10px">' +
+    '<a href="' + esc_(o.url) + '" style="display:inline-block;padding:12px 22px;color:#fff;font-weight:bold;font-size:14px;text-decoration:none">' + esc_(o.cta) + ' →</a></td></tr></table>' +
+    '</td></tr>' +
+    // Chân thư
+    '<tr><td style="background:#f7f9fc;border-radius:0 0 14px 14px;border-top:1px solid #e5eaf1;padding:14px 24px;font-size:12px;color:#98a2b3;line-height:1.5">' +
+    'Email tự động từ DNU Learn — vui lòng không trả lời email này. Hãy trả lời trực tiếp trên ứng dụng.<br>' +
+    'Chương trình Đào tạo thường xuyên · Sư phạm Tiếng Anh</td></tr>' +
+    '</table></td></tr></table></body></html>';
+}
+/** Bản văn bản thuần cho ứng dụng mail không hiển thị HTML. */
+function mailText_(o) {
+  return [o.heading, o.intro, o.note ? 'Ghi chú: ' + o.note : '']
+    .concat(o.blocks.map((b) => '— ' + b.who + '\n' + (b.title ? b.title + '\n' : '') + b.body))
+    .concat([o.cta + ': ' + o.url, '', 'Email tự động từ DNU Learn — vui lòng không trả lời email này.'])
+    .filter((x) => x !== '').join('\n\n');
 }
 function esc_(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 

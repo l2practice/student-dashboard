@@ -37,6 +37,6 @@ export async function uploadFile(roomId, file) {
 }
 
 /** Email báo câu hỏi chung (inbox) cho admin / câu trả lời cho SV — lỗi không chặn thao tác chính. */
-export function notifyInbox(action, inboxId) {
-  return gas(action, { inboxId }).catch((e) => console.warn('notify failed:', e));
+export function notifyInbox(action, inboxId, extra = {}) {
+  return gas(action, { inboxId, ...extra }).catch((e) => console.warn('notify failed:', e));
 }
