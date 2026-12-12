@@ -1,5 +1,5 @@
 rules_version = '2';
-// Phân quyền phía máy chủ cho DNU Learn.
+// Phân quyền phía máy chủ cho Learning Dashboard.
 // Hồ sơ người dùng: users/{email-viết-thường} với role = student | lecturer | admin.
 // Phòng (khóa × môn): rooms/{roomId} { courseId, lecturerEmails[] }.
 // Sinh viên thuộc phòng khi courseId nằm trong users/{email}.courseIds (trừ khi bị GV gỡ khỏi môn:

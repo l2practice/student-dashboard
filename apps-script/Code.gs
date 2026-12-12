@@ -1,11 +1,11 @@
 /**
- * DNU Learn – Backend Google Apps Script
+ * Learning Dashboard – Backend Google Apps Script
  * ----------------------------------------------------------------------------
  * 1) Gửi email: có câu hỏi mới (→ GV phụ trách) / có câu trả lời (→ SV hỏi);
  *    câu hỏi chung (→ admin, hoặc ADMIN_EMAILS nếu đặt) / admin trả lời (→ SV hỏi).
  * 2) Tải tài liệu lên Google Drive (GV phụ trách hoặc admin).
  * 3) Sao lưu toàn bộ Firestore sang Google Sheet này (thủ công + hằng ngày).
- * 4) Nhập tài khoản GV/SV từ tab GiangVien/SinhVien của Sheet này lên Firestore (menu DNU Learn).
+ * 4) Nhập tài khoản GV/SV từ tab GiangVien/SinhVien của Sheet này lên Firestore (menu Learning Dashboard).
  * 5) Đăng nhập bằng mật khẩu: tạo đăng nhập Email/Password với mật khẩu mặc định (knn2026) cho mọi tài khoản;
  *    tra MSSV → email khi đăng nhập (chỉ trả email khi MSSV + mật khẩu đúng).
  *
@@ -30,7 +30,7 @@ const prop_ = (k, d) => PropertiesService.getScriptProperties().getProperty(k) |
 const appUrl_ = () => { const u = prop_('APP_URL', 'https://l2practice.github.io/student-dashboard/'); return u.endsWith('/') ? u : u + '/'; };
 
 // ============================ Web App ============================
-function doGet() { return json_({ ok: true, service: 'DNU Learn backend' }); }
+function doGet() { return json_({ ok: true, service: 'Learning Dashboard backend' }); }
 
 function doPost(e) {
   try {
@@ -252,7 +252,7 @@ function notifyQuestion_(email, user, req) {
   if (q.authorEmail !== email) throw new Error('Không có quyền');
   if (q.notifiedAt) return { skipped: 'already' };
   const to = (room.lecturerEmails || []).filter(Boolean);
-  if (to.length) mail_(to, '[DNU Learn] Câu hỏi mới – ' + room.subjectName + ': ' + q.title, {
+  if (to.length) mail_(to, '[Learning Dashboard] Câu hỏi mới – ' + room.subjectName + ': ' + q.title, {
     heading: 'Câu hỏi mới', badge: room.subjectName + (room.courseCode ? ' · ' + room.courseCode : ''),
     intro: 'Sinh viên vừa đặt câu hỏi trong môn bạn phụ trách.',
     blocks: [{ who: studentLabel_(q), title: q.title, body: q.body, kind: 'student' }],
@@ -278,14 +278,14 @@ function notifyReply_(email, user, req) {
   let to;
   if (isStaff) {
     to = [q.authorEmail];
-    mail_(to, '[DNU Learn] Giảng viên đã trả lời: ' + q.title, {
+    mail_(to, '[Learning Dashboard] Giảng viên đã trả lời: ' + q.title, {
       heading: 'Câu hỏi của bạn đã có trả lời', badge: badge, intro: 'Chào ' + (q.authorName || 'bạn') + ', giảng viên đã trả lời câu hỏi của bạn.',
       blocks: [asked, { who: last.authorName + ' · Giảng viên', body: last.body, kind: 'staff' }],
       url: link_(req.roomId, req.questionId), cta: 'Xem câu trả lời',
     });
   } else if (email === q.authorEmail) {
     to = (room.lecturerEmails || []).filter(Boolean);
-    if (to.length) mail_(to, '[DNU Learn] Sinh viên hỏi thêm: ' + q.title, {
+    if (to.length) mail_(to, '[Learning Dashboard] Sinh viên hỏi thêm: ' + q.title, {
       heading: 'Sinh viên hỏi thêm', badge: badge, intro: 'Sinh viên vừa hỏi thêm trong một câu hỏi của môn bạn phụ trách.',
       blocks: [asked, { who: studentLabel_(q), body: last.body, kind: 'student' }],
       url: link_(req.roomId, req.questionId), cta: 'Mở câu hỏi',
@@ -314,7 +314,7 @@ function notifyInbox_(email, user, req) {
   if (q.authorEmail !== email) throw new Error('Không có quyền');
   if (q.notifiedAt) return { skipped: 'already' };
   const to = adminEmails_();
-  if (to.length) mail_(to, '[DNU Learn] Câu hỏi chung: ' + q.title, {
+  if (to.length) mail_(to, '[Learning Dashboard] Câu hỏi chung: ' + q.title, {
     heading: 'Câu hỏi chung mới', badge: 'Gửi Ban quản lý',
     intro: 'Sinh viên vừa gửi câu hỏi chung cho Ban quản lý chương trình.',
     blocks: [{ who: studentLabel_(q) + ' · ' + q.authorEmail, title: q.title, body: q.body, kind: 'student' }],
@@ -337,7 +337,7 @@ function notifyInboxReply_(email, user, req) {
   let to;
   if (user.role === 'admin') {
     to = [q.authorEmail];
-    mail_(to, '[DNU Learn] Ban quản lý đã trả lời: ' + q.title, {
+    mail_(to, '[Learning Dashboard] Ban quản lý đã trả lời: ' + q.title, {
       heading: 'Câu hỏi của bạn đã có trả lời', badge: 'Câu hỏi chung',
       intro: 'Chào ' + (q.authorName || 'bạn') + ', Ban quản lý chương trình đã trả lời câu hỏi của bạn.',
       blocks: [asked, { who: last.authorName + ' · Ban quản lý', body: last.body, kind: 'staff' }],
@@ -345,7 +345,7 @@ function notifyInboxReply_(email, user, req) {
     });
   } else if (email === q.authorEmail) {
     to = adminEmails_();
-    if (to.length) mail_(to, '[DNU Learn] Sinh viên hỏi thêm: ' + q.title, {
+    if (to.length) mail_(to, '[Learning Dashboard] Sinh viên hỏi thêm: ' + q.title, {
       heading: 'Sinh viên hỏi thêm', badge: 'Câu hỏi chung', intro: 'Sinh viên vừa hỏi thêm trong một câu hỏi chung.',
       blocks: [asked, { who: studentLabel_(q), body: last.body, kind: 'student' }],
       url: inboxLink_(req.inboxId), cta: 'Mở câu hỏi',
@@ -373,12 +373,12 @@ function notifyInboxShare_(email, user, req) {
   const lastStaff = replies.filter((r) => r.authorRole === 'admin').pop();
   const blocks = [{ who: studentLabel_(q), title: q.title, body: q.body, kind: lastStaff ? 'quote' : 'student' }];
   if (lastStaff) blocks.push({ who: lastStaff.authorName + ' · Ban quản lý', body: lastStaff.body, kind: 'staff' });
-  if (staff.length) mail_(staff, '[DNU Learn] Chia sẻ để nắm thông tin: ' + q.title, {
+  if (staff.length) mail_(staff, '[Learning Dashboard] Chia sẻ để nắm thông tin: ' + q.title, {
     heading: 'Ban quản lý chia sẻ một câu hỏi', badge: 'Để biết · không cần trả lời',
     intro: (user.name || email) + ' chia sẻ câu hỏi chung của sinh viên' + (lastStaff ? ' và câu trả lời' : '') +
       ' để thầy/cô nắm thông tin.',
     note: req.note ? String(req.note).slice(0, 1000) : '',
-    blocks: blocks, url: inboxLink_(req.inboxId), cta: 'Xem trên DNU Learn',
+    blocks: blocks, url: inboxLink_(req.inboxId), cta: 'Xem trên Learning Dashboard',
   });
   fsPatch_(path, { sharedNotified: done.concat(fresh) });
   return { sent: staff.length };
@@ -391,7 +391,7 @@ function link_(roomId, qid) { return appUrl_() + '#/room/' + encodeURIComponent(
  * o = { heading, badge, intro, note, blocks: [{ who, title?, body, kind: student|staff|quote }], url, cta }
  */
 function mail_(to, subject, o) {
-  MailApp.sendEmail({ to: to.join(','), subject: subject, htmlBody: mailHtml_(o), body: mailText_(o), name: 'DNU Learn' });
+  MailApp.sendEmail({ to: to.join(','), subject: subject, htmlBody: mailHtml_(o), body: mailText_(o), name: 'Learning Dashboard' });
 }
 function mailHtml_(o) {
   const clip = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n) + '…' : s; };
@@ -410,7 +410,7 @@ function mailHtml_(o) {
     // Đầu thư
     '<tr><td style="background:#3a5372;border-radius:14px 14px 0 0;padding:18px 24px">' +
     '<table role="presentation" width="100%"><tr><td style="color:#fff;font-size:18px;font-weight:bold">' +
-    '<span style="display:inline-block;width:30px;height:30px;line-height:30px;text-align:center;background:#f26a35;border-radius:8px;margin-right:8px;font-size:15px">D</span>DNU Learn</td>' +
+    '<img src="' + appUrl_() + 'assets/img/dnu-logo.png" width="34" height="34" alt="DNU" style="vertical-align:middle;border-radius:50%;background:#fff;margin-right:10px">Learning Dashboard</td>' +
     '<td align="right" style="color:#c9d6e6;font-size:12px">Trường Đại học Đồng Nai</td></tr></table></td></tr>' +
     // Thân thư
     '<tr><td style="background:#fff;padding:24px 24px 8px">' +
@@ -424,7 +424,7 @@ function mailHtml_(o) {
     '</td></tr>' +
     // Chân thư
     '<tr><td style="background:#f7f9fc;border-radius:0 0 14px 14px;border-top:1px solid #e5eaf1;padding:14px 24px;font-size:12px;color:#98a2b3;line-height:1.5">' +
-    'Email tự động từ DNU Learn — vui lòng không trả lời email này. Hãy trả lời trực tiếp trên ứng dụng.<br>' +
+    'Email tự động từ Learning Dashboard — vui lòng không trả lời email này. Hãy trả lời trực tiếp trên ứng dụng.<br>' +
     'Chương trình Đào tạo thường xuyên · Sư phạm Tiếng Anh</td></tr>' +
     '</table></td></tr></table></body></html>';
 }
@@ -432,7 +432,7 @@ function mailHtml_(o) {
 function mailText_(o) {
   return [o.heading, o.intro, o.note ? 'Ghi chú: ' + o.note : '']
     .concat(o.blocks.map((b) => '— ' + b.who + '\n' + (b.title ? b.title + '\n' : '') + b.body))
-    .concat([o.cta + ': ' + o.url, '', 'Email tự động từ DNU Learn — vui lòng không trả lời email này.'])
+    .concat([o.cta + ': ' + o.url, '', 'Email tự động từ Learning Dashboard — vui lòng không trả lời email này.'])
     .filter((x) => x !== '').join('\n\n');
 }
 function esc_(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -450,7 +450,7 @@ function upload_(email, user, req) {
   const name = String(req.filename || 'tai-lieu').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 180);
   const folder = roomFolder_(room, req.roomId);
   const file = folder.createFile(Utilities.newBlob(bytes, req.mimeType || 'application/octet-stream', name));
-  file.setDescription('Tải lên bởi ' + email + ' qua DNU Learn');
+  file.setDescription('Tải lên bởi ' + email + ' qua Learning Dashboard');
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   return { url: file.getUrl(), fileId: file.getId(), size: bytes.length };
 }
@@ -460,7 +460,7 @@ function roomFolder_(room, roomId) {
   let rootId = props.getProperty('DRIVE_FOLDER_ID');
   let root;
   try { root = rootId ? DriveApp.getFolderById(rootId) : null; } catch (e) { root = null; }
-  if (!root) { root = DriveApp.createFolder('DNU Learn – Tài liệu'); props.setProperty('DRIVE_FOLDER_ID', root.getId()); }
+  if (!root) { root = DriveApp.createFolder('Learning Dashboard – Tài liệu'); props.setProperty('DRIVE_FOLDER_ID', root.getId()); }
   const name = (room.courseCode || room.courseId) + ' – ' + room.subjectName + ' [' + roomId + ']';
   const it = root.getFoldersByName(name);
   return it.hasNext() ? it.next() : root.createFolder(name);
@@ -528,7 +528,7 @@ function checkSetup() {
  *   SinhVien : email | mssv | ho_ten | ngay_sinh | so_dien_thoai | lop | ma_khoa | xoa | ket_qua
  *   (ngay_sinh: dd/mm/yyyy; so_dien_thoai: 10 số. Hai cột này không bắt buộc có: tab cũ chưa có cột
  *    thì dữ liệu ngày sinh/SĐT trên Firebase được giữ nguyên.)
- * Chỉ chạy thủ công (menu "DNU Learn → Đồng bộ lên Firebase"). Mỗi lần chạy chỉ thêm và cập nhật;
+ * Chỉ chạy thủ công (menu "Learning Dashboard → Đồng bộ lên Firebase"). Mỗi lần chạy chỉ thêm và cập nhật;
  * xóa dòng khỏi sheet KHÔNG xóa trên Firebase. Muốn xóa: ghi "x" vào cột xoa rồi đồng bộ.
  * ma_khoa: mã khóa (vd K17) hoặc ID khóa; nhiều khóa cách nhau bằng dấu phẩy. Khóa chỉ được THÊM vào
  * hồ sơ SV, không gỡ (gỡ SV khỏi khóa làm trong web app).
@@ -543,7 +543,7 @@ const OPTIONAL_COLS_ = ['ngay_sinh', 'so_dien_thoai'];
 const EMAIL_RE_ = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('DNU Learn')
+  SpreadsheetApp.getUi().createMenu('Learning Dashboard')
     .addItem('Đồng bộ lên Firebase', 'syncFromSheet')
     .addItem('Tạo tab GiangVien / SinhVien', 'setupSyncSheets')
     .addItem('Tạo mật khẩu mặc định cho tài khoản chưa có', 'issuePendingPasswords')
@@ -572,7 +572,7 @@ function setupSyncSheets() {
     }
     sh.getRange('A:Z').setNumberFormat('@'); // dạng văn bản: giữ số 0 đầu MSSV
   });
-  alert_('Đã có tab GiangVien và SinhVien (cột còn thiếu đã được thêm vào cuối). Điền dữ liệu từ hàng 2 rồi chọn DNU Learn → Đồng bộ lên Firebase.');
+  alert_('Đã có tab GiangVien và SinhVien (cột còn thiếu đã được thêm vào cuối). Điền dữ liệu từ hàng 2 rồi chọn Learning Dashboard → Đồng bộ lên Firebase.');
 }
 
 function syncFromSheet() {

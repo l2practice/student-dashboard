@@ -1,4 +1,4 @@
-# DNU Learn – Student Dashboard
+# Learning Dashboard
 
 Web app cho các khóa **Đào tạo thường xuyên ngành Sư phạm Tiếng Anh**, Trường Đại học Đồng Nai. Sinh viên xem môn học, lịch học, thông báo, tài liệu và hỏi đáp với giảng viên. Giảng viên quản lý lớp được phân công. GV admin quản lý khóa, môn, phân công và danh sách sinh viên.
 

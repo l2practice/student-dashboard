@@ -99,7 +99,7 @@ const VI = {
   sessionsCount: '{n} buổi', studentsCount: '{n} sinh viên', quickActions: 'Thao tác nhanh',
   recentAnnouncements: 'Thông báo gần đây',
   // admin
-  sysOverview: 'Tổng quan hệ thống', sysOverviewSub: 'Quản trị đào tạo thường xuyên – DNU Learn',
+  sysOverview: 'Tổng quan hệ thống', sysOverviewSub: 'Quản trị đào tạo thường xuyên – Learning Dashboard',
   totalCourses: 'Tổng số khóa', totalRooms: 'Tổng số môn học', totalStudents: 'Tổng số sinh viên', totalLecturers: 'Tổng số giảng viên',
   courseStatus: 'Tình trạng các khóa học', studentsPerCourse: 'Số sinh viên theo khóa', courseList: 'Danh sách khóa học',
   courseListSub: 'Quản lý các khóa đào tạo thường xuyên', newCourse: 'Tạo khóa học mới', courseCode: 'Mã khóa', courseName: 'Tên khóa học',
@@ -219,7 +219,7 @@ const EN = {
   assignedRooms: 'Assigned subjects', questionsToAnswer: 'Questions to answer', teachingSoon: 'Upcoming teaching',
   sessionsCount: '{n} sessions', studentsCount: '{n} students', quickActions: 'Quick actions',
   recentAnnouncements: 'Recent announcements',
-  sysOverview: 'System overview', sysOverviewSub: 'Continuing education administration – DNU Learn',
+  sysOverview: 'System overview', sysOverviewSub: 'Continuing education administration – Learning Dashboard',
   totalCourses: 'Courses', totalRooms: 'Subjects', totalStudents: 'Students', totalLecturers: 'Lecturers',
   courseStatus: 'Course status', studentsPerCourse: 'Students per course', courseList: 'Courses',
   courseListSub: 'Manage continuing education cohorts', newCourse: 'New course', courseCode: 'Course code', courseName: 'Course name',
