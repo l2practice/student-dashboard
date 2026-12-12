@@ -1,0 +1,94 @@
+rules_version = '2';
+// Phân quyền phía máy chủ cho DNU Learn.
+// Hồ sơ người dùng: users/{email-viết-thường} với role = student | lecturer | admin.
+// Phòng (khóa × môn): rooms/{roomId} { courseId, lecturerEmails[] }.
+// Sinh viên thuộc phòng khi courseId nằm trong users/{email}.courseIds.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Hàm tiện ích ----------
+    function signedIn() {
+      return request.auth != null && request.auth.token.email != null && request.auth.token.email_verified == true;
+    }
+    function myEmail() { return request.auth.token.email.lower(); }
+    function userPath() { return /databases/$(database)/documents/users/$(myEmail()); }
+    function hasProfile() { return signedIn() && exists(userPath()); }
+    function me() { return get(userPath()).data; }
+    function isAdmin() { return hasProfile() && me().role == 'admin'; }
+
+    function roomData(r) { return get(/databases/$(database)/documents/rooms/$(r)).data; }
+    function courseData(c) { return get(/databases/$(database)/documents/courses/$(c)).data; }
+    function isLecturerOf(r) { return hasProfile() && me().role in ['lecturer', 'admin'] && myEmail() in roomData(r).lecturerEmails; }
+    function isStudentOf(r) { return hasProfile() && me().role == 'student' && roomData(r).courseId in me().get('courseIds', []); }
+    function isMember(r) { return isAdmin() || isLecturerOf(r) || isStudentOf(r); }
+    // Khóa đã kết thúc + chế độ chỉ xem → chặn ghi (admin vẫn sửa được)
+    function roomWritable(r) {
+      let c = courseData(roomData(r).courseId);
+      return !(c.status == 'ended' && c.get('readOnly', true) == true);
+    }
+    function canManage(r) { return isAdmin() || (isLecturerOf(r) && roomWritable(r)); }
+    function onlyChanges(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+    function authoredByMe() { return request.resource.data.authorEmail == myEmail(); }
+
+    // ---------- Người dùng ----------
+    match /users/{email} {
+      allow read: if isAdmin() || (signedIn() && myEmail() == email);
+      allow write: if isAdmin();
+    }
+
+    // ---------- Khóa học ----------
+    match /courses/{courseId} {
+      allow read: if isAdmin()
+        || (hasProfile() && courseId in me().get('courseIds', []))
+        || (hasProfile() && myEmail() in resource.data.get('lecturerEmails', []));
+      allow write: if isAdmin();
+
+      // Danh sách SV của khóa: admin và GV dạy trong khóa
+      match /students/{email} {
+        allow read: if isAdmin() || (hasProfile() && myEmail() in courseData(courseId).get('lecturerEmails', []));
+        allow write: if isAdmin();
+      }
+    }
+
+    // ---------- Phòng (khóa × môn) ----------
+    match /rooms/{roomId} {
+      allow read: if isAdmin()
+        || (hasProfile() && me().role == 'student' && resource.data.courseId in me().get('courseIds', []))
+        || (hasProfile() && myEmail() in resource.data.lecturerEmails);
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        || (canManage(roomId) && onlyChanges(['description', 'objectives', 'format', 'hours', 'location']));
+
+      // Thông báo, lịch học, tài liệu: thành viên xem; GV phụ trách/admin quản lý
+      match /{kind}/{itemId} {
+        allow read: if kind in ['announcements', 'sessions', 'materials'] && isMember(roomId);
+        allow create: if kind in ['announcements', 'sessions', 'materials'] && canManage(roomId) && authoredByMe();
+        allow update, delete: if kind in ['announcements', 'sessions', 'materials'] && canManage(roomId);
+      }
+
+      // Hỏi đáp
+      match /questions/{qid} {
+        allow read: if isMember(roomId);
+        allow create: if isStudentOf(roomId) && roomWritable(roomId) && authoredByMe()
+          && request.resource.data.status == 'open'
+          && request.resource.data.title is string && request.resource.data.title.size() <= 300
+          && request.resource.data.body is string && request.resource.data.body.size() <= 10000;
+        // GV/admin: đổi trạng thái khi trả lời. Người hỏi: chỉ mở lại khi hỏi thêm.
+        allow update: if (canManage(roomId) && onlyChanges(['status', 'replyCount', 'lastReplyAt', 'updatedAt']))
+          || (resource.data.authorEmail == myEmail() && isStudentOf(roomId) && roomWritable(roomId)
+              && onlyChanges(['status', 'replyCount', 'lastReplyAt']) && request.resource.data.status == 'open');
+        allow delete: if isAdmin() || isLecturerOf(roomId)
+          || (resource.data.authorEmail == myEmail() && resource.data.get('replyCount', 0) == 0);
+
+        match /replies/{rid} {
+          allow read: if isMember(roomId);
+          allow create: if authoredByMe() && request.resource.data.body is string && request.resource.data.body.size() <= 10000 && (
+            (canManage(roomId) && request.resource.data.authorRole in ['lecturer', 'admin'])
+            || (isStudentOf(roomId) && roomWritable(roomId) && request.resource.data.authorRole == 'student'
+                && get(/databases/$(database)/documents/rooms/$(roomId)/questions/$(qid)).data.authorEmail == myEmail()));
+          allow delete: if isAdmin() || isLecturerOf(roomId);
+        }
+      }
+    }
+  }
+}
