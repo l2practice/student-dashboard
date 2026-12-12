@@ -1,11 +1,12 @@
 /**
  * DNU Learn – Backend Google Apps Script
  * ----------------------------------------------------------------------------
- * 1) Gửi email: có câu hỏi mới (→ GV phụ trách) / có câu trả lời (→ SV hỏi).
+ * 1) Gửi email: có câu hỏi mới (→ GV phụ trách) / có câu trả lời (→ SV hỏi);
+ *    câu hỏi chung (→ admin, hoặc ADMIN_EMAILS nếu đặt) / admin trả lời (→ SV hỏi).
  * 2) Tải tài liệu lên Google Drive (GV phụ trách hoặc admin).
  * 3) Sao lưu toàn bộ Firestore sang Google Sheet này (thủ công + hằng ngày).
  * 4) Nhập tài khoản GV/SV từ tab GiangVien/SinhVien của Sheet này lên Firestore (menu DNU Learn).
- * 5) Đăng nhập bằng mật khẩu: cấp mật khẩu ngẫu nhiên cho email không phải Gmail và gửi qua email;
+ * 5) Đăng nhập bằng mật khẩu: tạo đăng nhập Email/Password với mật khẩu mặc định (knn2026) cho mọi tài khoản;
  *    tra MSSV → email khi đăng nhập (chỉ trả email khi MSSV + mật khẩu đúng).
  *
  * Mọi yêu cầu từ web app phải kèm Firebase ID token; script xác minh token,
@@ -15,7 +16,9 @@
  * Script Properties cần đặt (Project Settings → Script Properties):
  *   FIREBASE_API_KEY  – apiKey trong cấu hình web Firebase (bắt buộc)
  *   APP_URL           – địa chỉ web app, vd https://l2practice.github.io/student-dashboard/
+ *   DEFAULT_PASSWORD  – (tùy chọn) mật khẩu mặc định cho tài khoản mới, mặc định knn2026
  *   DRIVE_FOLDER_ID   – (tùy chọn) thư mục Drive chứa tài liệu; để trống sẽ tự tạo
+ *   ADMIN_EMAILS      – (tùy chọn) email nhận câu hỏi chung, phân cách bằng dấu phẩy; để trống = mọi admin
  * Xem docs/SETUP.md để biết các bước triển khai.
  */
 const PROJECT_ID = 'student-dashboard-21394';
@@ -41,6 +44,8 @@ function doPost(e) {
     switch (req.action) {
       case 'notifyQuestion': out = notifyQuestion_(email, user, req); break;
       case 'notifyReply': out = notifyReply_(email, user, req); break;
+      case 'notifyInbox': out = notifyInbox_(email, user, req); break;
+      case 'notifyInboxReply': out = notifyInboxReply_(email, user, req); break;
       case 'upload': out = upload_(email, user, req); break;
       case 'backup':
         if (user.role !== 'admin') throw new Error('Chỉ GV admin được sao lưu');
@@ -86,16 +91,17 @@ function apiKey_() {
 
 // ============================ Đăng nhập bằng mật khẩu ============================
 /*
- * - Tài khoản email không phải Gmail được tạo trong Firebase Authentication (Email/Password) với mật khẩu
- *   ngẫu nhiên, gửi tới chính email đó. Hồ sơ users/{email} được đánh dấu mustChangePassword = true để
- *   web app bắt đổi mật khẩu ở lần đăng nhập đầu.
+ * - Mỗi tài khoản trong users/ được tạo thêm đăng nhập Email/Password trong Firebase Authentication với
+ *   MẬT KHẨU MẶC ĐỊNH chung (Script Property DEFAULT_PASSWORD, mặc định "knn2026"). Không gửi email.
+ *   Hồ sơ users/{email} được đánh dấu mustChangePassword = true → web app bắt đổi mật khẩu lần đầu.
+ * - Gmail vẫn đăng nhập bằng Google được như cũ; mật khẩu chỉ là cách thứ hai.
  * - Gọi Admin API của Identity Toolkit bằng OAuth token của tài khoản chạy script → tài khoản đó cần
  *   vai trò IAM "Firebase Authentication Admin" (roles/firebaseauth.admin) trên project Firebase.
  * - Đăng nhập bằng MSSV: client gửi MSSV + mật khẩu; script tìm email theo MSSV rồi thử mật khẩu với
  *   Firebase. Chỉ khi đúng cả hai mới trả về email (client đăng nhập lại bằng email đó). Sai MSSV hay sai
- *   mật khẩu đều trả cùng một thông báo → không dò được MSSV nào tồn tại hay email của ai.
+ *   mật khẩu đều trả cùng một thông báo.
  */
-const GMAIL_RE_ = /@(gmail|googlemail)\.com$/i;
+const defaultPassword_ = () => prop_('DEFAULT_PASSWORD', 'knn2026');
 const AUTH_ADMIN_URL = 'https://identitytoolkit.googleapis.com/v1/projects/' + PROJECT_ID;
 const LOGIN_MAX_FAILS = 10;      // số lần sai tối đa cho một MSSV …
 const LOGIN_LOCK_SECONDS = 900;  // … trong 15 phút
@@ -127,57 +133,58 @@ function passwordOk_(email, password) {
   return res.getResponseCode() === 200;
 }
 
-/** Web app (admin): cấp mật khẩu cho danh sách email. force = cấp lại kể cả khi đã có / là Gmail. */
+/** Web app (admin): tạo tài khoản mật khẩu mặc định. force = đặt lại về mật khẩu mặc định kể cả khi đã có. */
 function issuePasswords_(user, req) {
-  if (user.role !== 'admin') throw new Error('Chỉ GV admin được cấp mật khẩu');
+  if (user.role === 'lecturer') return issueForNewStudents_(req);
+  if (user.role !== 'admin') throw new Error('Chỉ GV admin được đặt lại mật khẩu');
   const emails = [];
   (req.emails || []).forEach((x) => {
     const e = String(x || '').trim().toLowerCase();
     if (EMAIL_RE_.test(e) && emails.indexOf(e) < 0) emails.push(e);
   });
-  if (emails.length > 150) throw new Error('Tối đa 150 email mỗi lần');
+  if (emails.length > 200) throw new Error('Tối đa 200 email mỗi lần');
   return issuePasswordsFor_(emails, !!req.force);
 }
 
-/** Menu Sheet: gửi mật khẩu cho mọi tài khoản không phải Gmail chưa nhận mật khẩu. */
+/**
+ * GV thêm SV mới vào môn → tạo mật khẩu mặc định cho SV đó. Chỉ cho hồ sơ vai trò student CHƯA có mật khẩu
+ * (không đặt lại được mật khẩu người khác), tối đa 50 email mỗi lần.
+ */
+function issueForNewStudents_(req) {
+  const emails = (req.emails || []).map((x) => String(x || '').trim().toLowerCase()).filter((e) => EMAIL_RE_.test(e)).slice(0, 50);
+  const ok = emails.filter((e) => { const u = fsGet_('users/' + e); return u && u.role === 'student' && !u.passwordIssuedAt; });
+  return issuePasswordsFor_(ok, false);
+}
+
+/** Menu Sheet: tạo đăng nhập mật khẩu mặc định cho mọi tài khoản chưa có. */
 function issuePendingPasswords() {
   const pending = fsList_('users').filter(needsPassword_).map((u) => u._path.split('/')[1]);
   const r = issuePasswordsFor_(pending, false);
   alert_(passwordSummary_(r));
   return r;
 }
-const needsPassword_ = (u) => !!u.role && !u.passwordIssuedAt && !GMAIL_RE_.test(u._path.split('/')[1]);
+const needsPassword_ = (u) => !!u.role && !u.passwordIssuedAt;
 function passwordSummary_(r) {
-  return 'Mật khẩu: đã gửi ' + r.sent.length + (r.failed.length ? ', lỗi ' + r.failed.length + ' (' + r.failed.slice(0, 3).join('; ') + (r.failed.length > 3 ? '…' : '') + ')' : '') +
-    '. Hạn mức email còn lại hôm nay: ' + r.quotaLeft + '.';
+  return 'Mật khẩu mặc định: đã tạo ' + r.sent.length +
+    (r.failed.length ? ', lỗi ' + r.failed.length + ' (' + r.failed.slice(0, 3).join('; ') + (r.failed.length > 3 ? '…' : '') + ')' : '') + '.';
 }
 
 function issuePasswordsFor_(emails, force) {
-  const out = { sent: [], skipped: [], failed: [], quotaLeft: 0 };
+  const out = { sent: [], skipped: [], failed: [] };
+  const pw = defaultPassword_();
+  const started = Date.now();
   emails.forEach((email) => {
     try {
+      if (Date.now() - started > 4.5 * 60 * 1000) throw new Error('hết thời gian chạy, hãy chạy lại');
       const u = fsGet_('users/' + email);
       if (!u || !u.role) throw new Error('chưa có trong hệ thống');
-      if (!force && (u.passwordIssuedAt || GMAIL_RE_.test(email))) { out.skipped.push(email); return; }
-      if (MailApp.getRemainingDailyQuota() < 1) throw new Error('hết hạn mức gửi email hôm nay, thử lại ngày mai');
-      const pw = randomPassword_();
+      if (!force && u.passwordIssuedAt) { out.skipped.push(email); return; }
       setAuthPassword_(email, pw, u.name);
-      sendPasswordMail_(email, u, pw);
       fsPatch_('users/' + email, { mustChangePassword: true, passwordIssuedAt: new Date() });
       out.sent.push(email);
     } catch (e) { out.failed.push(email + ': ' + e.message); }
   });
-  out.quotaLeft = MailApp.getRemainingDailyQuota();
   return out;
-}
-
-/** 10 ký tự, bỏ các ký tự dễ nhầm (0/O, 1/l/I). Nguồn ngẫu nhiên: UUID v4 của Apps Script. */
-function randomPassword_() {
-  const A = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789';
-  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Utilities.getUuid());
-  let s = '';
-  for (let i = 0; i < 10; i++) s += A[(bytes[i] + 256) % A.length];
-  return s;
 }
 
 function authAdmin_(path, body) {
@@ -195,25 +202,9 @@ function runnerEmail_() { try { return Session.getEffectiveUser().getEmail() || 
 /** Tạo tài khoản Email/Password, hoặc đặt lại mật khẩu nếu email đã có tài khoản (vd. từng đăng nhập bằng link). */
 function setAuthPassword_(email, password, name) {
   const found = authAdmin_('/accounts:lookup', { email: [email] }).users || [];
-  // emailVerified = true: mật khẩu chỉ được gửi tới chính hộp thư này, nên đăng nhập được = sở hữu hộp thư.
+  // emailVerified = true: email do admin nhập (rules yêu cầu email_verified). Mật khẩu mặc định phải đổi ở lần đăng nhập đầu.
   if (found.length) authAdmin_('/accounts:update', { localId: found[0].localId, password: password, emailVerified: true });
   else authAdmin_('/accounts', { email: email, password: password, emailVerified: true, displayName: name || undefined });
-}
-
-function sendPasswordMail_(email, u, password) {
-  const row = (k, v) => '<tr><td style="color:#667085;padding:4px 12px 4px 0">' + k + '</td><td style="font-weight:bold">' + v + '</td></tr>';
-  const html =
-    '<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#1d2939">' +
-    '<div style="background:#3a5372;color:#fff;padding:14px 20px;border-radius:12px 12px 0 0;font-weight:bold">DNU Learn · Trường Đại học Đồng Nai</div>' +
-    '<div style="border:1px solid #e5eaf1;border-top:0;padding:20px;border-radius:0 0 12px 12px">' +
-    '<p>Chào ' + esc_(u.name || email) + ',</p><p>Tài khoản DNU Learn của bạn đã sẵn sàng. Thông tin đăng nhập:</p>' +
-    '<table style="background:#f3f6fb;border-left:3px solid #f26a35;padding:10px 14px;border-radius:8px;width:100%">' +
-    row('Email', esc_(email)) + (u.studentId ? row('hoặc MSSV', esc_(u.studentId)) : '') +
-    row('Mật khẩu', '<span style="font-family:Consolas,monospace;font-size:16px;letter-spacing:1px">' + esc_(password) + '</span>') + '</table>' +
-    '<p>Lần đầu đăng nhập, hệ thống sẽ yêu cầu bạn đổi sang mật khẩu của riêng mình. Sau đó bạn có thể đổi lại bất cứ lúc nào ở mục <b>Tài khoản</b>.</p>' +
-    '<p style="margin:22px 0"><a href="' + appUrl_() + '" style="background:#f26a35;color:#fff;padding:11px 18px;border-radius:8px;text-decoration:none;font-weight:bold">Đăng nhập DNU Learn</a></p>' +
-    '<p style="color:#98a2b3;font-size:12px">Nếu bạn không phải người nhận, hãy bỏ qua email này. Email tự động — vui lòng không trả lời.</p></div></div>';
-  MailApp.sendEmail({ to: email, subject: 'DNU Learn – Thông tin đăng nhập của bạn', htmlBody: html, name: 'DNU Learn' });
 }
 
 // ============================ Email ============================
@@ -259,6 +250,54 @@ function notifyReply_(email, user, req) {
   } else throw new Error('Không có quyền');
   fsPatch_(qPath, { notifiedReplies: count });
   return { sent: to.length };
+}
+
+// ---- Câu hỏi chung (inbox/{id}) gửi Ban quản lý ----
+/** Email các tài khoản admin; có thể đặt Script Property ADMIN_EMAILS (phân cách bằng dấu phẩy) để chỉ định người nhận. */
+function adminEmails_() {
+  const fixed = prop_('ADMIN_EMAILS').split(/[,;\s]+/).filter(Boolean);
+  if (fixed.length) return fixed;
+  const q = { from: [{ collectionId: 'users' }], where: { fieldFilter: { field: { fieldPath: 'role' }, op: 'EQUAL', value: { stringValue: 'admin' } } } };
+  const res = fsFetch_(FS_URL + ':runQuery', { method: 'post', payload: JSON.stringify({ structuredQuery: q }) }) || [];
+  return res.filter((r) => r.document).map((r) => r.document.name.split('/').pop());
+}
+const inboxLink_ = (id) => appUrl_() + '#/inbox/' + encodeURIComponent(id);
+
+function notifyInbox_(email, user, req) {
+  const path = 'inbox/' + req.inboxId;
+  const q = req.inboxId && fsGet_(path);
+  if (!q) throw new Error('Không tìm thấy câu hỏi');
+  if (q.authorEmail !== email) throw new Error('Không có quyền');
+  if (q.notifiedAt) return { skipped: 'already' };
+  const to = adminEmails_();
+  if (to.length) sendMail_(to, '[DNU Learn] Câu hỏi chung: ' + q.title,
+    'Sinh viên vừa gửi câu hỏi chung cho Ban quản lý.',
+    q.authorName + (q.studentId ? ' (' + q.studentId + ')' : '') + ' hỏi:', q.title, q.body, inboxLink_(req.inboxId), 'Mở câu hỏi và trả lời');
+  fsPatch_(path, { notifiedAt: new Date() });
+  return { sent: to.length };
+}
+
+function notifyInboxReply_(email, user, req) {
+  const path = 'inbox/' + req.inboxId;
+  const q = req.inboxId && fsGet_(path);
+  if (!q) throw new Error('Không tìm thấy câu hỏi');
+  const count = Number(q.replyCount || 0);
+  if (Number(q.notifiedReplies || 0) >= count) return { skipped: 'already' };
+  const replies = fsList_(path + '/replies').sort((a, b) => toMs_(a.createdAt) - toMs_(b.createdAt));
+  const last = replies[replies.length - 1];
+  if (!last || last.authorEmail !== email) throw new Error('Không có quyền');
+  let to;
+  if (user.role === 'admin') {
+    to = [q.authorEmail];
+    sendMail_(to, '[DNU Learn] Ban quản lý đã trả lời: ' + q.title, 'Câu hỏi chung của bạn đã có phản hồi.',
+      last.authorName + ' trả lời:', q.title, last.body, inboxLink_(req.inboxId), 'Xem câu trả lời');
+  } else if (email === q.authorEmail) {
+    to = adminEmails_();
+    if (to.length) sendMail_(to, '[DNU Learn] Sinh viên hỏi thêm: ' + q.title, 'Sinh viên vừa hỏi thêm trong câu hỏi chung.',
+      last.authorName + ' viết:', q.title, last.body, inboxLink_(req.inboxId), 'Mở câu hỏi');
+  } else throw new Error('Không có quyền');
+  fsPatch_(path, { notifiedReplies: count });
+  return { sent: (to || []).length };
 }
 
 function link_(roomId, qid) { return appUrl_() + '#/room/' + encodeURIComponent(roomId) + '/qa/' + encodeURIComponent(qid); }
@@ -316,6 +355,7 @@ function backupAll() {
     ['Users', fsList_('users')],
     ['Courses', fsList_('courses')],
     ['CourseStudents', fsGroup_('students')],
+    ['RoomStudents', fsGroup_('roster')],
     ['Rooms', fsList_('rooms')],
     ['Announcements', fsGroup_('announcements')],
     ['Sessions', fsGroup_('sessions')],
@@ -387,7 +427,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('DNU Learn')
     .addItem('Đồng bộ lên Firebase', 'syncFromSheet')
     .addItem('Tạo tab GiangVien / SinhVien', 'setupSyncSheets')
-    .addItem('Gửi mật khẩu cho tài khoản chưa có (không phải Gmail)', 'issuePendingPasswords')
+    .addItem('Tạo mật khẩu mặc định cho tài khoản chưa có', 'issuePendingPasswords')
     .addSeparator()
     .addItem('Sao lưu Firestore ngay', 'backupAll')
     .addToUi();
@@ -430,7 +470,7 @@ function syncFromSheet() {
     const stu = ss.getSheetByName('SinhVien');
     if (stu) summary.push('Sinh viên: ' + syncStudents_(stu, users, courses));
     if (!summary.length) summary.push('Chưa có tab GiangVien/SinhVien. Chọn "Tạo tab GiangVien / SinhVien" trước.');
-    // Tài khoản mới (không phải Gmail) nhận mật khẩu qua email ngay sau khi đồng bộ.
+    // Tài khoản mới được tạo đăng nhập bằng mật khẩu mặc định ngay sau khi đồng bộ.
     const pending = Object.keys(users).filter((e) => needsPassword_(Object.assign({}, users[e], { _path: 'users/' + e })));
     if (pending.length) {
       try { summary.push(passwordSummary_(issuePasswordsFor_(pending, false))); }

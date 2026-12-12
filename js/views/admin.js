@@ -6,8 +6,9 @@ import { t, lang } from '../i18n.js';
 import { DEMO } from '../config.js';
 import {
   html, raw, icon, roomColor, statusPill, empty, on, openModal, confirmBox, formData, toast, showError,
-  fmtD, fmtDM, fmtDT, today, addDays, startOfWeek, dowIdx, PALETTE, avatar, fmtSize,
+  fmtD, fmtDM, fmtDT, today, addDays, startOfWeek, dowIdx, PALETTE, avatar, fmtSize, placeOf,
 } from '../ui.js';
+import { weeklyFields, bindWeekly, readWeekly, weeklyError, applyWeekly } from './weekly.js';
 import { parseStudentFile, validateRows, downloadTemplate, normPhone } from '../excel.js';
 import { openSession } from './room.js';
 
@@ -16,14 +17,13 @@ const head = (title, sub, actions = '') => html`<div class="page-head"><div><h1>
 const roomsOf = (cid) => ctx.rooms.filter((r) => r.courseId === cid);
 const nameOfStatus = (s) => t('st_' + s);
 
-// ---------- Mật khẩu (Apps Script tạo tài khoản Email/Password và gửi mật khẩu qua email) ----------
-const isGmail = (e) => /@(gmail|googlemail)\.com$/i.test(e);
-const needsPassword = (u) => !u.passwordIssuedAt && !isGmail(u.email);
+// ---------- Mật khẩu (Apps Script tạo đăng nhập Email/Password với mật khẩu mặc định, không gửi email) ----------
+const needsPassword = (u) => !u.passwordIssuedAt;
 async function sendPasswords(emails, force = false) {
   if (!gasReady() || !emails.length) return null;
   toast(t('pwSending'));
   const r = await gas('issuePasswords', { emails, force });
-  if (r.sent.length || !r.failed.length) toast(t('pwResult', { n: r.sent.length, q: r.quotaLeft }));
+  if (r.sent.length || !r.failed.length) toast(t('pwResult', { n: r.sent.length }));
   if (r.failed.length) toast(t('pwFailed', { n: r.failed.length, e: r.failed.slice(0, 2).join('; ') }), 'err');
   return r;
 }
@@ -38,7 +38,7 @@ function bindPwButtons(view, onDone) {
 }
 function bindPendingButton(view, getUsers, onDone) {
   on(view, 'click', '[data-act=pending-pw]', async (e, b) => {
-    const emails = getUsers().filter(needsPassword).map((u) => u.email).slice(0, 100);
+    const emails = getUsers().filter(needsPassword).map((u) => u.email).slice(0, 200);
     if (!(await confirmBox(t('pendingPwConfirm', { n: emails.length }), { title: t('pendingPwTitle', { n: emails.length }), danger: false, iconName: 'key' }))) return;
     b.disabled = true;
     try { await sendPasswords(emails); onDone?.(); } catch (err) { showError(err); b.disabled = false; }
@@ -89,7 +89,7 @@ export async function adminHome(view) {
       <div class="card"><div class="card-head"><h2>${icon('calendar')} ${t('thisWeekTeaching')}</h2><span class="muted small">${fmtDM(mon)} – ${fmtDM(addDays(mon, 6))}</span></div>
         <div class="list">${week.map((s) => html`<a class="li" href="#" data-act="session" data-room="${s.room.id}" data-id="${s.id}">
           <div class="date-box"><b>${t('dowShort')[dowIdx(s.date)]}</b><small>${fmtDM(s.date)}</small></div><span class="subj-ic sm c-${roomColor(s.room)}">${icon('book', 15)}</span>
-          <div class="grow"><b>${s.room.subjectName} <span class="muted small">(${s.room.courseCode})</span></b><div class="meta"><span>${s.start}–${s.end}</span><span>${s.location || ''}</span><span>${(s.room.lecturers || []).map((l) => l.name).join(', ')}</span></div></div></a>`)}</div>
+          <div class="grow"><b>${s.room.subjectName} <span class="muted small">(${s.room.courseCode})</span></b><div class="meta"><span>${s.start}–${s.end}</span><span>${placeOf(s)}</span><span>${(s.room.lecturers || []).map((l) => l.name).join(', ')}</span></div></div></a>`)}</div>
         ${week.length ? '' : empty(t('noUpcoming'), 'calendar')}</div>
       <div class="card"><div class="card-head"><h2>${icon('layers')} ${t('courseList')}</h2><a class="link" href="#/courses">${t('viewAll')} ${icon('arrowR', 14)}</a></div>
         <div class="list">${ctx.courses.slice(0, 5).map((c) => html`<a class="li" href="#/course/${c.id}" style="align-items:center"><span class="subj-ic sm c-blue">${icon('cap', 16)}</span>
@@ -274,8 +274,10 @@ function roomForm(r, { courseId, lecturers }, done) {
       <datalist id="subj-names">${[...new Set(ctx.rooms.map((x) => x.subjectName))].map((n) => html`<option value="${n}">`)}</datalist>
       <div class="field"><span>Màu / Color</span><div class="row wrap">${PALETTE.map((c) => html`<label class="c-${c}" style="cursor:pointer"><input type="radio" name="color" value="${c}" class="sr-only" ${v.color === c ? raw('checked') : ''}><span class="subj-ic sm" style="outline-offset:2px">${icon('book', 14)}</span></label>`)}</div></div>
       <label class="field"><span>${t('description')}</span><textarea name="description" rows="3">${v.description || ''}</textarea></label>
-      <div class="field"><span>${t('lecturers')}</span>${lecturerChecks(lecturers, v.lecturerEmails)}</div>`,
+      <div class="field"><span>${t('lecturers')}</span>${lecturerChecks(lecturers, v.lecturerEmails)}</div>
+      ${r ? '' : html`<div class="field"><span>${t('weeklyPlan')}</span><div class="hint" style="margin:0 0 8px">${t('weeklyPlanSub')}</div>${weeklyFields({ slots: [], weeks: 4, startDate: ctx.courseById[v.courseId]?.startDate || '' })}</div>`}`,
     onMount: (f) => {
+      if (!r) bindWeekly(f, v);
       const mark = () => f.querySelectorAll('[name=color]').forEach((i) => { i.nextElementSibling.style.outline = i.checked ? '2px solid var(--c)' : 'none'; });
       f.addEventListener('change', mark); mark();
       // Gợi ý: chọn tên môn đã có → điền sẵn mô tả/mã môn từ khóa trước
@@ -293,8 +295,15 @@ function roomForm(r, { courseId, lecturers }, done) {
         color: d.color || v.color, description: d.description.trim(), lecturers: pickedLecturers(f, lecturers),
       };
       if (!r) Object.assign(data, { courseId: cid, courseCode: course.code, objectives: ctx.rooms.find((x) => x.subjectName === data.subjectName)?.objectives || [] });
-      await api.saveRoom(r?.id || null, data);
-      toast(t('saved')); done();
+      // Lịch tuần (chỉ khi tạo môn): có dòng nào thì phải có ngày bắt đầu và giờ hợp lệ
+      const w = r ? null : readWeekly(f);
+      if (w?.slots.length) {
+        const err = !w.startDate ? `${t('startDate')}: ${t('required')}` : weeklyError(w);
+        if (err) { toast(err, 'err'); return false; }
+      }
+      const id = await api.saveRoom(r?.id || null, data);
+      if (w?.slots.length) { const n = await applyWeekly({ id, ...data }, w); toast(t('sessionsCreated', { n })); } else toast(t('saved'));
+      done();
     },
   });
 }
@@ -547,10 +556,10 @@ export async function importPage(view, [courseId]) {
       const n = await api.importStudents(st.courseId, ok);
       invalidate();
       toast(t('importDone', { n, course: c.name }));
-      // SV dùng email không phải Gmail: tạo tài khoản mật khẩu và gửi email (chạy nền, có thông báo kết quả).
+      // Tạo đăng nhập bằng mật khẩu mặc định cho SV mới (chạy nền, có thông báo kết quả).
       const existing = new Map((await api.listUsers({ role: 'student' })).map((u) => [u.email, u]));
       const pending = ok.map((r) => existing.get(r.email.toLowerCase())).filter((u) => u && needsPassword(u)).map((u) => u.email);
-      sendPasswords(pending.slice(0, 150)).then(() => gas('backup')).catch(showError);
+      sendPasswords(pending.slice(0, 200)).then(() => gas('backup')).catch(showError);
       location.hash = `#/course/${st.courseId}/students`;
     } catch (e) { showError(e); st.busy = false; st.step = 2; draw(); }
   });

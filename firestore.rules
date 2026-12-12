@@ -2,7 +2,8 @@ rules_version = '2';
 // Phân quyền phía máy chủ cho DNU Learn.
 // Hồ sơ người dùng: users/{email-viết-thường} với role = student | lecturer | admin.
 // Phòng (khóa × môn): rooms/{roomId} { courseId, lecturerEmails[] }.
-// Sinh viên thuộc phòng khi courseId nằm trong users/{email}.courseIds.
+// Sinh viên thuộc phòng khi courseId nằm trong users/{email}.courseIds (trừ khi bị GV gỡ khỏi môn:
+// rooms.removedStudentEmails), hoặc được GV thêm riêng vào môn (rooms.extraStudentEmails).
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -19,7 +20,12 @@ service cloud.firestore {
     function roomData(r) { return get(/databases/$(database)/documents/rooms/$(r)).data; }
     function courseData(c) { return get(/databases/$(database)/documents/courses/$(c)).data; }
     function isLecturerOf(r) { return hasProfile() && me().role in ['lecturer', 'admin'] && myEmail() in roomData(r).lecturerEmails; }
-    function isStudentOf(r) { return hasProfile() && me().role == 'student' && roomData(r).courseId in me().get('courseIds', []); }
+    function isStudentOf(r) {
+      let rd = roomData(r);
+      return hasProfile() && me().role == 'student' && (
+        (rd.courseId in me().get('courseIds', []) && !(myEmail() in rd.get('removedStudentEmails', [])))
+        || myEmail() in rd.get('extraStudentEmails', []));
+    }
     function isMember(r) { return isAdmin() || isLecturerOf(r) || isStudentOf(r); }
     // Khóa đã kết thúc + chế độ chỉ xem → chặn ghi (admin vẫn sửa được)
     function roomWritable(r) {
@@ -33,11 +39,19 @@ service cloud.firestore {
     // ---------- Người dùng ----------
     match /users/{email} {
       allow read: if isAdmin() || (signedIn() && myEmail() == email);
-      allow create, delete: if isAdmin();
+      allow delete: if isAdmin();
       // Người dùng chỉ được tự gỡ cờ "phải đổi mật khẩu" của chính mình (sau khi đổi mật khẩu).
       allow update: if isAdmin()
         || (signedIn() && myEmail() == email && onlyChanges(['mustChangePassword'])
             && request.resource.data.mustChangePassword == false);
+      // GV được tạo hồ sơ SINH VIÊN mới (chưa có trong hệ thống) khi thêm SV vào môn mình dạy.
+      // Chỉ tạo, không sửa/xóa hồ sơ có sẵn, không gán khóa, không thể đặt vai trò khác 'student'.
+      allow create: if isAdmin() || (hasProfile() && me().role == 'lecturer'
+        && email == request.resource.data.email
+        && request.resource.data.role == 'student'
+        && request.resource.data.courseIds == []
+        && request.resource.data.keys().hasOnly(['email', 'name', 'studentId', 'className', 'role', 'courseIds', 'createdBy', 'updatedAt'])
+        && request.resource.data.createdBy == myEmail());
     }
 
     // ---------- Khóa học ----------
@@ -58,10 +72,23 @@ service cloud.firestore {
     match /rooms/{roomId} {
       allow read: if isAdmin()
         || (hasProfile() && me().role == 'student' && resource.data.courseId in me().get('courseIds', []))
+        || (hasProfile() && me().role == 'student' && myEmail() in resource.data.get('extraStudentEmails', []))
         || (hasProfile() && myEmail() in resource.data.lecturerEmails);
       allow create, delete: if isAdmin();
+      // GV phụ trách: sửa giới thiệu, lịch tuần, danh sách SV riêng của môn — không đổi GV/khóa/tên môn.
       allow update: if isAdmin()
-        || (canManage(roomId) && onlyChanges(['description', 'objectives', 'format', 'hours', 'location']));
+        || (canManage(roomId) && onlyChanges(['description', 'objectives', 'format', 'hours', 'location',
+              'weeklySlots', 'startDate', 'weeks', 'extraStudentEmails', 'removedStudentEmails', 'updatedAt'])
+            && request.resource.data.get('extraStudentEmails', []) is list
+            && request.resource.data.get('removedStudentEmails', []) is list);
+
+      // Thông tin SV được GV thêm riêng vào môn (không có trong danh sách của khóa)
+      match /roster/{email} {
+        allow read: if isAdmin() || isLecturerOf(roomId);
+        allow delete: if canManage(roomId);
+        allow create, update: if canManage(roomId) && email == request.resource.data.email
+          && request.resource.data.keys().hasOnly(['email', 'name', 'studentId', 'className', 'addedBy', 'addedAt']);
+      }
 
       // Thông báo, lịch học, tài liệu: thành viên xem; GV phụ trách/admin quản lý
       match /{kind}/{itemId} {
@@ -92,6 +119,29 @@ service cloud.firestore {
                 && get(/databases/$(database)/documents/rooms/$(roomId)/questions/$(qid)).data.authorEmail == myEmail()));
           allow delete: if isAdmin() || isLecturerOf(roomId);
         }
+      }
+    }
+
+    // ---------- Câu hỏi chung gửi Ban quản lý (admin), không thuộc môn nào ----------
+    match /inbox/{qid} {
+      function isAuthor() { return signedIn() && resource.data.authorEmail == myEmail(); }
+      allow read: if isAdmin() || isAuthor();
+      allow create: if hasProfile() && me().role == 'student' && authoredByMe()
+        && request.resource.data.status == 'open' && request.resource.data.replyCount == 0
+        && request.resource.data.title is string && request.resource.data.title.size() <= 300
+        && request.resource.data.body is string && request.resource.data.body.size() <= 10000;
+      // Admin: đổi trạng thái khi trả lời. Người hỏi: chỉ mở lại khi hỏi thêm.
+      allow update: if (isAdmin() && onlyChanges(['status', 'replyCount', 'lastReplyAt', 'updatedAt']))
+        || (isAuthor() && onlyChanges(['status', 'replyCount', 'lastReplyAt']) && request.resource.data.status == 'open');
+      allow delete: if isAdmin() || (isAuthor() && resource.data.get('replyCount', 0) == 0);
+
+      match /replies/{rid} {
+        function askedByMe() { return signedIn() && get(/databases/$(database)/documents/inbox/$(qid)).data.authorEmail == myEmail(); }
+        allow read: if isAdmin() || askedByMe();
+        allow create: if authoredByMe() && request.resource.data.body is string && request.resource.data.body.size() <= 10000 && (
+          (isAdmin() && request.resource.data.authorRole == 'admin')
+          || (askedByMe() && request.resource.data.authorRole == 'student'));
+        allow delete: if isAdmin();
       }
     }
   }
