@@ -213,7 +213,17 @@ function installDailyBackup() {
 }
 
 /** Kiểm tra cấu hình: chạy trong trình soạn thảo, xem Execution log. */
+/** Email Google mà Apps Script đang dùng (chính là tài khoản cần quyền IAM). */
+function runner_() {
+  try { return Session.getEffectiveUser().getEmail() || '(không xác định)'; } catch (e) { return '(không xác định)'; }
+}
+function showRunner() {
+  alert_('Script đang chạy bằng tài khoản:\n' + runner_() +
+    '\n\nĐây là email cần được cấp Cloud Datastore User + Service Usage Consumer trong IAM của project ' + PROJECT_ID + '.');
+}
+
 function checkSetup() {
+  console.log('Tài khoản chạy script:', runner_());
   console.log('FIREBASE_API_KEY:', prop_('FIREBASE_API_KEY') ? 'OK' : 'CHƯA ĐẶT');
   console.log('APP_URL:', appUrl_());
   const users = fsList_('users');
@@ -246,6 +256,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('DNU Learn')
     .addItem('Đồng bộ lên Firebase', 'syncFromSheet')
     .addItem('Tạo tab GiangVien / SinhVien', 'setupSyncSheets')
+    .addItem('Xem tài khoản đang chạy script', 'showRunner')
     .addSeparator()
     .addItem('Sao lưu Firestore ngay', 'backupAll')
     .addToUi();
@@ -480,6 +491,13 @@ function fsFetch_(url, opts) {
   }, opts));
   const code = res.getResponseCode();
   if (code === 404) return null;
+  if (code === 403) {
+    // Script gọi REST bằng token OAuth của người chạy → Firestore kiểm tra IAM (không qua security rules).
+    let msg = '';
+    try { msg = JSON.parse(res.getContentText()).error.message; } catch (e) { msg = res.getContentText().slice(0, 300); }
+    throw new Error('Firestore 403: ' + msg + ' — Tài khoản đang chạy script: ' + runner_() +
+      '. Tài khoản này cần vai trò Cloud Datastore User + Service Usage Consumer trên project ' + PROJECT_ID + '.');
+  }
   if (code >= 300) throw new Error('Firestore ' + code + ': ' + res.getContentText().slice(0, 300));
   return JSON.parse(res.getContentText() || '{}');
 }
