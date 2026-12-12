@@ -3,11 +3,12 @@ import { api } from './data/index.js';
 import { DEMO, APP_NAME, SCHOOL_VI, SCHOOL_EN } from './config.js';
 import { state } from './state.js';
 import { t, lang, setLang } from './i18n.js';
-import { html, icon, raw, avatar, toast, showError, esc, roomColor, openModal } from './ui.js';
+import { html, icon, raw, avatar, toast, showError, esc, roomColor } from './ui.js';
 import { ctx, loadCtx, invalidate, feed } from './ctx.js';
 import { studentHome, lecturerHome, subjectsPage, schedulePage, announcementsPage, qaPage } from './views/pages.js';
 import { roomPage } from './views/room.js';
 import { accountPage, passwordForm, bindPasswordForm } from './views/account.js';
+import { passwordLoginForm, bindPasswordLogin } from './views/login-form.js';
 
 const root = document.getElementById('app');
 const school = () => (lang === 'vi' ? SCHOOL_VI : SCHOOL_EN);
@@ -171,38 +172,12 @@ async function renderLogin() {
             <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#fff" d="M44.5 20H24v8.5h11.8C34.7 33.9 30.1 37 24 37c-7.2 0-13-5.8-13-13s5.8-13 13-13c3.1 0 5.9 1.1 8.1 2.9l6.4-6.4C34.6 4.1 29.6 2 24 2 11.8 2 2 11.8 2 24s9.8 22 22 22c11 0 21-8 21-22 0-1.3-.2-2.7-.5-4z"/></svg>
             ${t('loginGoogle')}</button>
           <div class="divider">${t('loginOr')}</div>
-          <form class="stack" data-pw novalidate>
-            <input class="input" name="login" autocomplete="username" required placeholder="${t('loginIdPh')}" aria-label="${t('loginIdPh')}">
-            <input class="input" type="password" name="password" autocomplete="current-password" required placeholder="${t('loginPwPh')}" aria-label="${t('loginPwPh')}">
-            <button class="btn" style="width:100%;height:42px">${t('loginSubmit')}</button>
-          </form>
-          <div class="row" style="margin-top:8px"><span class="hint grow" style="margin:0">${t('loginHint')}</span>
-            <a href="#" class="small" data-act="forgot" style="white-space:nowrap">${t('loginForgot')}</a></div>`}
+          ${passwordLoginForm()}`}
     </div></div></div>`);
   root.querySelector('[data-lang]').onclick = () => { setLang(lang === 'vi' ? 'en' : 'vi'); renderLogin(); };
   root.querySelectorAll('[data-demo]').forEach((b) => b.addEventListener('click', () => api.demoLogin(b.dataset.demo)));
   root.querySelector('[data-act=google]')?.addEventListener('click', () => api.signInGoogle().catch((e) => { if (e.code !== 'auth/popup-closed-by-user') showError(e); }));
-  root.querySelector('[data-pw]')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const f = e.target, btn = f.querySelector('button');
-    if (!f.login.value.trim() || !f.password.value) return toast(t('loginBad'), 'err');
-    btn.disabled = true;
-    try { await api.signInPassword(f.login.value, f.password.value); }
-    catch (err) {
-      if (err.code === 'login/bad') toast(t('loginBad'), 'err');
-      else if (err.code === 'login/throttled' || err.code === 'auth/too-many-requests') toast(t('loginThrottled'), 'err');
-      else showError(err);
-    } finally { btn.disabled = false; }
-  });
-  root.querySelector('[data-act=forgot]')?.addEventListener('click', (e) => {
-    e.preventDefault();
-    const id = root.querySelector('[data-pw] [name=login]').value.trim();
-    openModal({
-      title: t('forgotTitle'), iconName: 'lock', submitLabel: t('forgotSend'),
-      body: html`<p class="muted" style="margin-top:0">${t('forgotSub')}</p><label class="field"><span>Email</span><input class="input" type="email" name="email" required value="${id.includes('@') ? id : ''}"></label>`,
-      onSubmit: async (f) => { await api.resetPassword(f.email.value.trim()); toast(t('forgotSent')); },
-    });
-  });
+  if (!DEMO) bindPasswordLogin(root);
 }
 
 /** Lần đầu đăng nhập bằng mật khẩu do hệ thống cấp → bắt đổi mật khẩu trước khi vào ứng dụng. */

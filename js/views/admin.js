@@ -16,14 +16,13 @@ const head = (title, sub, actions = '') => html`<div class="page-head"><div><h1>
 const roomsOf = (cid) => ctx.rooms.filter((r) => r.courseId === cid);
 const nameOfStatus = (s) => t('st_' + s);
 
-// ---------- Mật khẩu (Apps Script tạo tài khoản Email/Password và gửi mật khẩu qua email) ----------
-const isGmail = (e) => /@(gmail|googlemail)\.com$/i.test(e);
-const needsPassword = (u) => !u.passwordIssuedAt && !isGmail(u.email);
+// ---------- Mật khẩu (Apps Script tạo đăng nhập Email/Password với mật khẩu mặc định, không gửi email) ----------
+const needsPassword = (u) => !u.passwordIssuedAt;
 async function sendPasswords(emails, force = false) {
   if (!gasReady() || !emails.length) return null;
   toast(t('pwSending'));
   const r = await gas('issuePasswords', { emails, force });
-  if (r.sent.length || !r.failed.length) toast(t('pwResult', { n: r.sent.length, q: r.quotaLeft }));
+  if (r.sent.length || !r.failed.length) toast(t('pwResult', { n: r.sent.length }));
   if (r.failed.length) toast(t('pwFailed', { n: r.failed.length, e: r.failed.slice(0, 2).join('; ') }), 'err');
   return r;
 }
@@ -38,7 +37,7 @@ function bindPwButtons(view, onDone) {
 }
 function bindPendingButton(view, getUsers, onDone) {
   on(view, 'click', '[data-act=pending-pw]', async (e, b) => {
-    const emails = getUsers().filter(needsPassword).map((u) => u.email).slice(0, 100);
+    const emails = getUsers().filter(needsPassword).map((u) => u.email).slice(0, 200);
     if (!(await confirmBox(t('pendingPwConfirm', { n: emails.length }), { title: t('pendingPwTitle', { n: emails.length }), danger: false, iconName: 'key' }))) return;
     b.disabled = true;
     try { await sendPasswords(emails); onDone?.(); } catch (err) { showError(err); b.disabled = false; }
@@ -547,10 +546,10 @@ export async function importPage(view, [courseId]) {
       const n = await api.importStudents(st.courseId, ok);
       invalidate();
       toast(t('importDone', { n, course: c.name }));
-      // SV dùng email không phải Gmail: tạo tài khoản mật khẩu và gửi email (chạy nền, có thông báo kết quả).
+      // Tạo đăng nhập bằng mật khẩu mặc định cho SV mới (chạy nền, có thông báo kết quả).
       const existing = new Map((await api.listUsers({ role: 'student' })).map((u) => [u.email, u]));
       const pending = ok.map((r) => existing.get(r.email.toLowerCase())).filter((u) => u && needsPassword(u)).map((u) => u.email);
-      sendPasswords(pending.slice(0, 150)).then(() => gas('backup')).catch(showError);
+      sendPasswords(pending.slice(0, 200)).then(() => gas('backup')).catch(showError);
       location.hash = `#/course/${st.courseId}/students`;
     } catch (e) { showError(e); st.busy = false; st.step = 2; draw(); }
   });
