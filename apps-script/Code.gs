@@ -530,6 +530,7 @@ function installDailyBackup() {
 
 /** Kiểm tra cấu hình: chạy trong trình soạn thảo, xem Execution log. */
 function checkSetup() {
+  console.log('Tài khoản chạy script:', runnerEmail_());
   console.log('FIREBASE_API_KEY:', prop_('FIREBASE_API_KEY') ? 'OK' : 'CHƯA ĐẶT');
   console.log('APP_URL:', appUrl_());
   const users = fsList_('users');
@@ -818,6 +819,13 @@ function fsFetch_(url, opts) {
   }, opts));
   const code = res.getResponseCode();
   if (code === 404) return null;
+  if (code === 403) {
+    // Script gọi REST bằng token OAuth của người chạy → Firestore kiểm tra IAM (không qua security rules).
+    let msg = '';
+    try { msg = JSON.parse(res.getContentText()).error.message; } catch (e) { msg = res.getContentText().slice(0, 300); }
+    throw new Error('Firestore 403: ' + msg + ' — tài khoản chạy script: ' + runnerEmail_() +
+      '. Tài khoản này cần quyền Editor (hoặc Cloud Datastore User) trên project Firebase ' + PROJECT_ID + '.');
+  }
   if (code >= 300) throw new Error('Firestore ' + code + ': ' + res.getContentText().slice(0, 300));
   return JSON.parse(res.getContentText() || '{}');
 }
