@@ -225,7 +225,9 @@ function checkSetup() {
 /*
  * Nhập/cập nhật tài khoản từ 2 tab trong Google Sheet này:
  *   GiangVien: email | ho_ten | chuc_danh | vai_tro (lecturer|admin) | xoa | ket_qua
- *   SinhVien : email | mssv | ho_ten | lop | ma_khoa | xoa | ket_qua
+ *   SinhVien : email | mssv | ho_ten | ngay_sinh | so_dien_thoai | lop | ma_khoa | xoa | ket_qua
+ *   (ngay_sinh: dd/mm/yyyy; so_dien_thoai: 10 số. Hai cột này không bắt buộc có: tab cũ chưa có cột
+ *    thì dữ liệu ngày sinh/SĐT trên Firebase được giữ nguyên.)
  * Chỉ chạy thủ công (menu "DNU Learn → Đồng bộ lên Firebase"). Mỗi lần chạy chỉ thêm và cập nhật;
  * xóa dòng khỏi sheet KHÔNG xóa trên Firebase. Muốn xóa: ghi "x" vào cột xoa rồi đồng bộ.
  * ma_khoa: mã khóa (vd K17) hoặc ID khóa; nhiều khóa cách nhau bằng dấu phẩy. Khóa chỉ được THÊM vào
@@ -234,8 +236,10 @@ function checkSetup() {
  */
 const SYNC_TABS = {
   GiangVien: ['email', 'ho_ten', 'chuc_danh', 'vai_tro', 'xoa', 'ket_qua'],
-  SinhVien: ['email', 'mssv', 'ho_ten', 'lop', 'ma_khoa', 'xoa', 'ket_qua'],
+  SinhVien: ['email', 'mssv', 'ho_ten', 'ngay_sinh', 'so_dien_thoai', 'lop', 'ma_khoa', 'xoa', 'ket_qua'],
 };
+// Cột thêm sau: tab tạo trước đó có thể chưa có → không báo lỗi, chỉ bỏ qua trường đó.
+const OPTIONAL_COLS_ = ['ngay_sinh', 'so_dien_thoai'];
 const EMAIL_RE_ = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function onOpen() {
@@ -253,14 +257,21 @@ function setupSyncSheets() {
   Object.keys(SYNC_TABS).forEach((name) => {
     let sh = ss.getSheetByName(name);
     if (!sh) sh = ss.insertSheet(name);
+    const h = SYNC_TABS[name];
+    const style = (r) => r.setFontWeight('bold').setBackground('#3a5372').setFontColor('#ffffff');
     if (sh.getLastRow() === 0) {
-      const h = SYNC_TABS[name];
-      sh.getRange(1, 1, 1, h.length).setValues([h]).setFontWeight('bold').setBackground('#3a5372').setFontColor('#ffffff');
+      style(sh.getRange(1, 1, 1, h.length).setValues([h]));
       sh.setFrozenRows(1);
+    } else {
+      // Tab đã có: thêm các cột mới còn thiếu vào cuối hàng tiêu đề, không đụng dữ liệu cũ.
+      const lastCol = Math.max(1, sh.getLastColumn());
+      const cur = sh.getRange(1, 1, 1, lastCol).getValues()[0].map((x) => String(x).trim().toLowerCase());
+      const add = h.filter((x) => cur.indexOf(x) < 0);
+      if (add.length) style(sh.getRange(1, lastCol + 1, 1, add.length).setValues([add]));
     }
     sh.getRange('A:Z').setNumberFormat('@'); // dạng văn bản: giữ số 0 đầu MSSV
   });
-  alert_('Đã có tab GiangVien và SinhVien. Điền dữ liệu từ hàng 2 rồi chọn DNU Learn → Đồng bộ lên Firebase.');
+  alert_('Đã có tab GiangVien và SinhVien (cột còn thiếu đã được thêm vào cuối). Điền dữ liệu từ hàng 2 rồi chọn DNU Learn → Đồng bộ lên Firebase.');
 }
 
 function syncFromSheet() {
@@ -290,16 +301,22 @@ function readTab_(sh, fields) {
   const head = values[0].map((h) => String(h).trim().toLowerCase());
   const col = {};
   fields.forEach((f) => { col[f] = head.indexOf(f); });
-  const missing = fields.filter((f) => col[f] < 0);
+  const missing = fields.filter((f) => col[f] < 0 && OPTIONAL_COLS_.indexOf(f) < 0);
   if (missing.length) throw new Error('Tab ' + sh.getName() + ' thiếu cột: ' + missing.join(', '));
   const rows = [];
   for (let i = 1; i < values.length; i++) {
     const r = { _row: i + 1 };
-    fields.forEach((f) => { r[f] = String(values[i][col[f]] == null ? '' : values[i][col[f]]).trim(); });
+    fields.forEach((f) => {
+      const v = col[f] < 0 ? '' : values[i][col[f]];
+      // Ô dạng ngày (Sheet tự nhận) → yyyy-mm-dd; còn lại lấy chữ.
+      r[f] = v instanceof Date ? Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd') : String(v == null ? '' : v).trim();
+    });
     r.email = r.email.toLowerCase();
     if (fields.some((f) => f !== 'ket_qua' && r[f])) rows.push(r);
   }
-  return { rows: rows, resultCol: col.ket_qua + 1 };
+  const has = {};
+  fields.forEach((f) => { has[f] = col[f] >= 0; });
+  return { rows: rows, resultCol: col.ket_qua + 1, has: has };
 }
 
 function writeResults_(sh, resultCol, results) {
@@ -357,8 +374,31 @@ function normRole_(v) {
   throw new Error('vai_tro phải là lecturer hoặc admin');
 }
 
+/** 'dd/mm/yyyy' | 'yyyy-mm-dd' → 'yyyy-mm-dd'; '' nếu trống; null nếu sai. Giống normDob trong js/excel.js. */
+function normDob_(s) {
+  s = String(s || '').trim();
+  if (!s) return '';
+  let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/), y, mo, d;
+  if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else if ((m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/))) { d = +m[1]; mo = +m[2]; y = +m[3]; }
+  else return null;
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d || y < 1900 || dt > new Date()) return null;
+  return y + '-' + ('0' + mo).slice(-2) + '-' + ('0' + d).slice(-2);
+}
+/** Chỉ giữ chữ số; +84/84 → 0; bù số 0 đầu bị Sheet cắt. '' nếu trống; null nếu sai. Giống normPhone trong js/excel.js. */
+function normPhone_(v) {
+  let s = String(v == null ? '' : v).replace(/[\s.\-()]/g, '');
+  if (!s) return '';
+  if (s.indexOf('+84') === 0) s = '0' + s.slice(3);
+  else if (/^84\d{9}$/.test(s)) s = '0' + s.slice(2);
+  if (!/^\d+$/.test(s)) return null;
+  if (s.length === 9 && s[0] !== '0') s = '0' + s;
+  return s.length >= 10 && s.length <= 11 ? s : null;
+}
+
 function syncStudents_(sh, users, courses) {
-  const { rows, resultCol } = readTab_(sh, SYNC_TABS.SinhVien);
+  const { rows, resultCol, has } = readTab_(sh, SYNC_TABS.SinhVien);
   const byKey = {};
   courses.forEach((c) => {
     const id = c._path.split('/')[1];
@@ -393,6 +433,16 @@ function syncStudents_(sh, users, courses) {
       const had = (cur && cur.courseIds) || [];
       const courseIds = had.concat(wanted.filter((c, i) => had.indexOf(c) < 0 && wanted.indexOf(c) === i));
       const base = { studentId: r.mssv, name: r.ho_ten, email: r.email, className: r.lop };
+      if (has.ngay_sinh) {
+        const dob = normDob_(r.ngay_sinh);
+        if (dob === null) throw new Error('ngay_sinh không hợp lệ (dd/mm/yyyy): ' + r.ngay_sinh);
+        base.dob = dob;
+      }
+      if (has.so_dien_thoai) {
+        const phone = normPhone_(r.so_dien_thoai);
+        if (phone === null) throw new Error('so_dien_thoai không hợp lệ: ' + r.so_dien_thoai);
+        base.phone = phone;
+      }
       const same = cur && Object.keys(base).every((k) => String(cur[k] || '') === base[k]) && courseIds.length === had.length;
       if (same) return res('Không đổi', 'giữ');
       fsUpsert_('users/' + r.email, Object.assign({}, base, { role: 'student', courseIds: courseIds, updatedAt: new Date() }));

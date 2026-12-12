@@ -55,7 +55,7 @@ export async function importStudents(courseId, rows) {
   db.students[courseId] ||= {};
   for (const r of rows) {
     const email = lower(r.email);
-    const base = { studentId: r.studentId, name: r.name, email, className: r.className || '' };
+    const base = { studentId: r.studentId, name: r.name, email, className: r.className || '', dob: r.dob || '', phone: r.phone || '' };
     const u = db.users[email] || { courseIds: [] };
     db.users[email] = { ...u, ...base, role: 'student', courseIds: [...new Set([...(u.courseIds || []), courseId])] };
     db.students[courseId][email] = { ...base, importedAt: Date.now() };

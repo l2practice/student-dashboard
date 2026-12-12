@@ -76,14 +76,14 @@ export async function saveCourse(id, data) {
 
 // ---------------- Students of a course ----------------
 export const listCourseStudents = async (courseId) => all(collection(db, 'courses', courseId, 'students'));
-/** rows: [{ studentId, name, email, className }] — đã được kiểm tra hợp lệ ở bước xem trước. */
+/** rows: [{ studentId, name, email, className, dob, phone }] — đã được kiểm tra hợp lệ ở bước xem trước. */
 export async function importStudents(courseId, rows) {
   for (let i = 0; i < rows.length; i += 200) {
     const batch = writeBatch(db);
     const chunk = rows.slice(i, i + 200);
     for (const r of chunk) {
       const email = lower(r.email);
-      const base = { studentId: r.studentId, name: r.name, email, className: r.className || '' };
+      const base = { studentId: r.studentId, name: r.name, email, className: r.className || '', dob: r.dob || '', phone: r.phone || '' };
       batch.set(doc(db, 'users', email), { ...base, role: 'student', courseIds: arrayUnion(courseId), updatedAt: serverTimestamp() }, { merge: true });
       batch.set(doc(db, 'courses', courseId, 'students', email), { ...base, importedAt: serverTimestamp() });
     }
