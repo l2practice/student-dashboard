@@ -138,6 +138,32 @@ export async function removeStudent(courseId, email) {
   batch.update(doc(db, 'courses', courseId), { studentCount: increment(-1) });
   await batch.commit();
 }
+/**
+ * Admin xóa hẳn một SV (giống cột xoa của Sheet): hồ sơ users/{email}, bản ghi trong các khóa (giảm sĩ số)
+ * và mọi bổ sung riêng theo môn (roster, extraStudentEmails, removedStudentEmails). Một batch: hoặc xong hết, hoặc không gì.
+ */
+export async function deleteStudent(email) {
+  email = lower(email);
+  const u = await getUser(email);
+  if (u && u.role !== 'student') throw new Error(`${email}: not a student`);
+  const rooms = collection(db, 'rooms');
+  const [extra, removed, enrolled] = await Promise.all([
+    all(query(rooms, where('extraStudentEmails', 'array-contains', email))),
+    all(query(rooms, where('removedStudentEmails', 'array-contains', email))),
+    Promise.all((u?.courseIds || []).map((c) => getDoc(doc(db, 'courses', c, 'students', email)))),
+  ]);
+  const batch = writeBatch(db);
+  for (const s of enrolled.filter((x) => x.exists())) {
+    batch.delete(s.ref);
+    batch.update(s.ref.parent.parent, { studentCount: increment(-1) });
+  }
+  for (const id of new Set([...extra, ...removed].map((r) => r.id))) {
+    batch.delete(doc(db, 'rooms', id, 'roster', email));
+    batch.update(doc(db, 'rooms', id), { extraStudentEmails: arrayRemove(email), removedStudentEmails: arrayRemove(email) });
+  }
+  batch.delete(doc(db, 'users', email));
+  await batch.commit();
+}
 
 // ---------------- Rooms (khóa × môn) ----------------
 export async function listRooms(opts = {}) {

@@ -2,7 +2,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, collection, query, where } from 'firebase/firestore';
+import { doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, collection, query, where, writeBatch, increment, arrayRemove } from 'firebase/firestore';
 
 let env;
 const ADMIN = 'admin@dnu.edu.vn', LEC = 'lec@dnu.edu.vn', LEC2 = 'other@dnu.edu.vn', SV = 'sv1@sv.dnu.edu.vn', SV2 = 'sv2@sv.dnu.edu.vn', SVX = 'svx@sv.dnu.edu.vn';
@@ -204,4 +204,38 @@ test('câu hỏi chung (inbox): SV gửi admin, chỉ người hỏi và admin x
   // Đã có trả lời thì SV không xóa được; admin xóa được
   await assertFails(deleteDoc(doc(sv, 'inbox/g1')));
   await assertSucceeds(deleteDoc(doc(adm, 'inbox/g1')));
+});
+
+test('xóa hẳn sinh viên (nút Xóa ở trang Sinh viên): chỉ admin', async () => {
+  await env.withSecurityRulesDisabled(async (c) => {
+    const db = c.firestore();
+    await updateDoc(doc(db, 'rooms/r16b'), { extraStudentEmails: [SVX], removedStudentEmails: [SV] });
+    await setDoc(doc(db, `rooms/r16b/roster/${SVX}`), { email: SVX, name: 'SVX' });
+  });
+  // Cùng các thao tác như api.deleteStudent trong js/data/firebase.js
+  const del = (db, email, courses) => {
+    const b = writeBatch(db);
+    for (const c of courses) {
+      b.delete(doc(db, `courses/${c}/students/${email}`));
+      b.update(doc(db, `courses/${c}`), { studentCount: increment(-1) });
+    }
+    b.delete(doc(db, `rooms/r16b/roster/${email}`));
+    b.update(doc(db, 'rooms/r16b'), { extraStudentEmails: arrayRemove(email), removedStudentEmails: arrayRemove(email) });
+    b.delete(doc(db, `users/${email}`));
+    return b.commit();
+  };
+  await assertFails(del(as(LEC), SV, ['k16']));
+  await assertFails(del(as(LEC2), SVX, []));
+  await assertFails(del(as(SV2), SV, ['k16']));
+  await assertFails(deleteDoc(doc(as(SV), `users/${SV}`)));
+  await assertFails(deleteDoc(doc(as(LEC), `users/${SV}`)));
+  await assertSucceeds(del(as(ADMIN), SV, ['k16']));
+  await assertSucceeds(del(as(ADMIN), SVX, []));
+  await env.withSecurityRulesDisabled(async (c) => {
+    const db = c.firestore();
+    if ((await getDoc(doc(db, `users/${SV}`))).exists()) throw new Error('users doc còn');
+    if ((await getDoc(doc(db, `rooms/r16b/roster/${SVX}`))).exists()) throw new Error('roster còn');
+    const r = (await getDoc(doc(db, 'rooms/r16b'))).data();
+    if (r.extraStudentEmails.length || r.removedStudentEmails.length) throw new Error('mảng môn còn email');
+  });
 });

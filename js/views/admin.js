@@ -431,7 +431,7 @@ export async function studentsPage(view) {
         ${list.slice(page * PER, page * PER + PER).map((u, i) => html`<tr><td class="num" data-l="STT">${page * PER + i + 1}</td><td data-l="${t('studentId')}">${u.studentId}</td><td data-l="${t('fullName')}"><b>${u.name}</b></td><td data-l="${t('dob')}">${fmtD(u.dob)}</td>
           <td data-l="Email" class="muted">${u.email}</td><td data-l="${t('phone')}">${u.phone || ''}</td><td data-l="${t('className')}">${u.className || ''}</td>
           <td data-l="${t('enrolledCourses')}">${(u.courseIds || []).map((c) => html`<span class="pill pill-upcoming" style="margin:1px">${ctx.courseById[c]?.code || c}</span>`)}</td>
-          <td class="acts">${pwButton(u)}<button class="icon-btn" data-act="edit" data-id="${u.email}">${icon('edit', 16)}</button></td></tr>`)}
+          <td class="acts">${pwButton(u)}<button class="icon-btn" data-act="edit" data-id="${u.email}" title="${t('edit')}">${icon('edit', 16)}</button><button class="icon-btn danger" data-act="del" data-id="${u.email}" title="${t('deleteStudent')}" aria-label="${t('deleteStudent')}">${icon('trash', 16)}</button></td></tr>`)}
       </tbody></table></div>
       ${pages > 1 ? html`<div class="row mt" style="justify-content:flex-end">${[...Array(pages)].map((_, i) => html`<button class="btn btn-sm ${i === page ? 'btn-primary' : ''}" data-page="${i}">${i + 1}</button>`)}</div>` : ''}` : empty()}</div>`);
   };
@@ -442,6 +442,23 @@ export async function studentsPage(view) {
   const refresh = async () => { await reload(); draw(); };
   bindPwButtons(view, refresh);
   bindPendingButton(view, () => users, refresh);
+  on(view, 'click', '[data-act=del]', async (e, b) => {
+    const u = users.find((x) => x.email === b.dataset.id);
+    const msg = html`<b>${u.name}</b> — ${t('studentId')}: <b>${u.studentId || '—'}</b><br><span class="xs">${u.email}</span><br><br>${t('deleteStudentMsg')}`;
+    if (!(await confirmBox(msg, { title: t('deleteStudentQ'), okLabel: t('deleteStudent'), iconName: 'trash' }))) return;
+    b.disabled = true;
+    // Xóa tài khoản đăng nhập trước (Apps Script cần hồ sơ còn đó để kiểm tra vai trò). Lỗi ở bước này không chặn
+    // việc xóa hồ sơ: không còn hồ sơ thì tài khoản đăng nhập không truy cập được gì.
+    let authErr = null;
+    if (gasReady()) await gas('deleteStudentAuth', { email: u.email }).catch((err) => { authErr = err; });
+    try {
+      await api.deleteStudent(u.email);
+      users = users.filter((x) => x !== u); invalidate(); draw();
+      toast(t('deleted'));
+      // Bản Apps Script cũ chưa có thao tác này → nhắc triển khai lại Code.gs.
+      if (authErr) toast(t('authDeleteFailed', { e: authErr.message === 'Thao tác không hợp lệ' ? 'Apps Script cần triển khai lại (Code.gs mới)' : authErr.message }), 'err');
+    } catch (err) { b.disabled = false; showError(err); }
+  });
   on(view, 'click', '[data-act=edit]', (e, b) => {
     const u = users.find((x) => x.email === b.dataset.id);
     openModal({

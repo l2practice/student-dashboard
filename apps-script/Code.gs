@@ -51,6 +51,9 @@ function doPost(e) {
         if (user.role !== 'admin') throw new Error('Chỉ GV admin được sao lưu');
         out = { count: backupAll() }; break;
       case 'issuePasswords': out = issuePasswords_(user, req); break;
+      case 'deleteStudentAuth':
+        if (user.role !== 'admin') throw new Error('Chỉ GV admin được xóa sinh viên');
+        out = deleteStudentAuth_(req.email); break;
       case 'ping': out = { email: email, role: user.role }; break;
       default: throw new Error('Thao tác không hợp lệ');
     }
@@ -205,6 +208,37 @@ function setAuthPassword_(email, password, name) {
   // emailVerified = true: email do admin nhập (rules yêu cầu email_verified). Mật khẩu mặc định phải đổi ở lần đăng nhập đầu.
   if (found.length) authAdmin_('/accounts:update', { localId: found[0].localId, password: password, emailVerified: true });
   else authAdmin_('/accounts', { email: email, password: password, emailVerified: true, displayName: name || undefined });
+}
+
+/**
+ * Web app (admin) xóa sinh viên: web app xóa dữ liệu Firestore (rules chỉ cho admin), script xóa tài khoản
+ * đăng nhập trong Firebase Authentication. Gọi TRƯỚC khi xóa hồ sơ để còn kiểm tra được vai trò.
+ */
+function deleteStudentAuth_(email) {
+  email = String(email || '').trim().toLowerCase();
+  if (!EMAIL_RE_.test(email)) throw new Error('Email không hợp lệ');
+  const u = fsGet_('users/' + email);
+  if (u && u.role !== 'student') throw new Error('Chỉ xóa được tài khoản sinh viên');
+  return { authDeleted: deleteAuthAccount_(email) };
+}
+
+/** Xóa tài khoản Firebase Auth theo email (mật khẩu và/hoặc Google). true nếu có tài khoản để xóa. */
+function deleteAuthAccount_(email) {
+  const found = authAdmin_('/accounts:lookup', { email: [email] }).users || [];
+  found.forEach((a) => authAdmin_('/accounts:delete', { localId: a.localId }));
+  return found.length > 0;
+}
+
+/** Gỡ SV khỏi danh sách riêng của mọi môn (rooms/{id}/roster, extraStudentEmails, removedStudentEmails). */
+function removeFromRooms_(email) {
+  const rooms = {};
+  ['extraStudentEmails', 'removedStudentEmails'].forEach((f) => fsRoomsWith_(f, email).forEach((r) => { rooms[r._path.split('/')[1]] = r; }));
+  Object.keys(rooms).forEach((id) => {
+    const r = rooms[id];
+    const drop = (a) => (a || []).filter((e) => e !== email);
+    fsDelete_('rooms/' + id + '/roster/' + email);
+    fsPatch_('rooms/' + id, { extraStudentEmails: drop(r.extraStudentEmails), removedStudentEmails: drop(r.removedStudentEmails) });
+  });
 }
 
 // ============================ Email ============================
@@ -607,9 +641,13 @@ function syncStudents_(sh, users, courses) {
       if (isDel_(r.xoa)) {
         if (!cur) return res('Không có trên Firebase (đã xóa)', 'giữ');
         (cur.courseIds || []).forEach((c) => { fsDelete_('courses/' + c + '/students/' + r.email); touched[c] = 1; });
+        removeFromRooms_(r.email);
         fsDelete_('users/' + r.email);
         delete users[r.email];
-        return res('✓ Đã xóa', 'xóa');
+        // Hồ sơ đã xóa thì tài khoản đăng nhập không còn quyền gì; lỗi xóa Auth (vd. thiếu IAM) chỉ ghi chú.
+        let note = '';
+        try { deleteAuthAccount_(r.email); } catch (e) { note = ' (chưa xóa được tài khoản đăng nhập: ' + e.message + ')'; }
+        return res('✓ Đã xóa' + note, 'xóa');
       }
       const miss = [['mssv', r.mssv], ['ho_ten', r.ho_ten], ['ma_khoa', r.ma_khoa]].filter(([, v]) => !v).map(([k]) => k);
       if (miss.length) throw new Error('thiếu ' + miss.join(', '));
@@ -656,10 +694,12 @@ function fsQueryEq_(collectionId, field, value) {
   return res.filter((r) => r.document).map((r) => fromDoc_(r.document));
 }
 
-function fsRoomsOfLecturer_(email) {
-  const q = { from: [{ collectionId: 'rooms' }], where: { fieldFilter: { field: { fieldPath: 'lecturerEmails' }, op: 'ARRAY_CONTAINS', value: { stringValue: email } } } };
+function fsRoomsOfLecturer_(email) { return fsRoomsWith_('lecturerEmails', email); }
+/** Các phòng có mảng `field` chứa email → [{ _path, ...fields }]. */
+function fsRoomsWith_(field, email) {
+  const q = { from: [{ collectionId: 'rooms' }], where: { fieldFilter: { field: { fieldPath: field }, op: 'ARRAY_CONTAINS', value: { stringValue: email } } } };
   const res = fsFetch_(FS_URL + ':runQuery', { method: 'post', payload: JSON.stringify({ structuredQuery: q }) }) || [];
-  return res.filter((r) => r.document);
+  return res.filter((r) => r.document).map((r) => fromDoc_(r.document));
 }
 
 function alert_(msg) {
