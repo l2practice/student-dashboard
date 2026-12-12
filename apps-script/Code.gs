@@ -4,6 +4,7 @@
  * 1) Gửi email: có câu hỏi mới (→ GV phụ trách) / có câu trả lời (→ SV hỏi).
  * 2) Tải tài liệu lên Google Drive (GV phụ trách hoặc admin).
  * 3) Sao lưu toàn bộ Firestore sang Google Sheet này (thủ công + hằng ngày).
+ * 4) Nhập tài khoản GV/SV từ tab GiangVien/SinhVien của Sheet này lên Firestore (menu DNU Learn).
  *
  * Mọi yêu cầu từ web app phải kèm Firebase ID token; script xác minh token,
  * đọc hồ sơ users/{email} và kiểm tra quyền trước khi làm bất cứ việc gì.
@@ -220,6 +221,206 @@ function checkSetup() {
   console.log('Google Sheet:', sheet_().getName());
 }
 
+// ============================ Đồng bộ Sheet → Firestore ============================
+/*
+ * Nhập/cập nhật tài khoản từ 2 tab trong Google Sheet này:
+ *   GiangVien: email | ho_ten | chuc_danh | vai_tro (lecturer|admin) | xoa | ket_qua
+ *   SinhVien : email | mssv | ho_ten | lop | ma_khoa | xoa | ket_qua
+ * Chỉ chạy thủ công (menu "DNU Learn → Đồng bộ lên Firebase"). Mỗi lần chạy chỉ thêm và cập nhật;
+ * xóa dòng khỏi sheet KHÔNG xóa trên Firebase. Muốn xóa: ghi "x" vào cột xoa rồi đồng bộ.
+ * ma_khoa: mã khóa (vd K17) hoặc ID khóa; nhiều khóa cách nhau bằng dấu phẩy. Khóa chỉ được THÊM vào
+ * hồ sơ SV, không gỡ (gỡ SV khỏi khóa làm trong web app).
+ * Quyền ghi lấy từ tài khoản Google đang chạy script (cần IAM trên project Firebase).
+ */
+const SYNC_TABS = {
+  GiangVien: ['email', 'ho_ten', 'chuc_danh', 'vai_tro', 'xoa', 'ket_qua'],
+  SinhVien: ['email', 'mssv', 'ho_ten', 'lop', 'ma_khoa', 'xoa', 'ket_qua'],
+};
+const EMAIL_RE_ = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('DNU Learn')
+    .addItem('Đồng bộ lên Firebase', 'syncFromSheet')
+    .addItem('Tạo tab GiangVien / SinhVien', 'setupSyncSheets')
+    .addSeparator()
+    .addItem('Sao lưu Firestore ngay', 'backupAll')
+    .addToUi();
+}
+
+/** Tạo 2 tab nhập liệu (nếu chưa có) với hàng tiêu đề chuẩn. */
+function setupSyncSheets() {
+  const ss = sheet_();
+  Object.keys(SYNC_TABS).forEach((name) => {
+    let sh = ss.getSheetByName(name);
+    if (!sh) sh = ss.insertSheet(name);
+    if (sh.getLastRow() === 0) {
+      const h = SYNC_TABS[name];
+      sh.getRange(1, 1, 1, h.length).setValues([h]).setFontWeight('bold').setBackground('#3a5372').setFontColor('#ffffff');
+      sh.setFrozenRows(1);
+    }
+    sh.getRange('A:Z').setNumberFormat('@'); // dạng văn bản: giữ số 0 đầu MSSV
+  });
+  alert_('Đã có tab GiangVien và SinhVien. Điền dữ liệu từ hàng 2 rồi chọn DNU Learn → Đồng bộ lên Firebase.');
+}
+
+function syncFromSheet() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw new Error('Đang có một lần đồng bộ khác chạy');
+  try {
+    const ss = sheet_();
+    const users = {};
+    fsList_('users').forEach((u) => { users[u._path.split('/')[1]] = u; });
+    const courses = fsList_('courses');
+    const summary = [];
+    const lec = ss.getSheetByName('GiangVien');
+    if (lec) summary.push('Giảng viên: ' + syncLecturers_(lec, users));
+    const stu = ss.getSheetByName('SinhVien');
+    if (stu) summary.push('Sinh viên: ' + syncStudents_(stu, users, courses));
+    if (!summary.length) summary.push('Chưa có tab GiangVien/SinhVien. Chọn "Tạo tab GiangVien / SinhVien" trước.');
+    console.log(summary.join('\n'));
+    alert_(summary.join('\n') + '\n\nXem chi tiết từng dòng ở cột ket_qua.');
+    return summary;
+  } finally { lock.releaseLock(); }
+}
+
+/** Đọc tab → [{ _row, field: value }]; cột tìm theo tên tiêu đề nên thứ tự cột không quan trọng. */
+function readTab_(sh, fields) {
+  const values = sh.getDataRange().getValues();
+  if (values.length < 1) throw new Error('Tab ' + sh.getName() + ' trống');
+  const head = values[0].map((h) => String(h).trim().toLowerCase());
+  const col = {};
+  fields.forEach((f) => { col[f] = head.indexOf(f); });
+  const missing = fields.filter((f) => col[f] < 0);
+  if (missing.length) throw new Error('Tab ' + sh.getName() + ' thiếu cột: ' + missing.join(', '));
+  const rows = [];
+  for (let i = 1; i < values.length; i++) {
+    const r = { _row: i + 1 };
+    fields.forEach((f) => { r[f] = String(values[i][col[f]] == null ? '' : values[i][col[f]]).trim(); });
+    r.email = r.email.toLowerCase();
+    if (fields.some((f) => f !== 'ket_qua' && r[f])) rows.push(r);
+  }
+  return { rows: rows, resultCol: col.ket_qua + 1 };
+}
+
+function writeResults_(sh, resultCol, results) {
+  const stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM HH:mm');
+  results.forEach(([row, msg]) => sh.getRange(row, resultCol).setValue(stamp + ' · ' + msg));
+}
+
+const isDel_ = (v) => /^(x|1|true|yes|co|có)$/i.test(String(v).trim());
+function tally_(results) {
+  const n = {};
+  results.forEach(([, m, k]) => { n[k] = (n[k] || 0) + 1; });
+  return ['tạo', 'sửa', 'giữ', 'xóa', 'lỗi'].filter((k) => n[k]).map((k) => k + ' ' + n[k]).join(', ') || 'không có dòng nào';
+}
+
+function syncLecturers_(sh, users) {
+  const { rows, resultCol } = readTab_(sh, SYNC_TABS.GiangVien);
+  const results = [];
+  const seen = {};
+  const countAdmins = () => Object.keys(users).filter((e) => users[e].role === 'admin').length;
+  rows.forEach((r) => {
+    const res = (m, k) => results.push([r._row, m, k]);
+    try {
+      if (!EMAIL_RE_.test(r.email)) throw new Error('email không hợp lệ');
+      if (seen[r.email]) throw new Error('trùng email với dòng ' + seen[r.email]);
+      seen[r.email] = r._row;
+      const cur = users[r.email];
+      if (cur && cur.role === 'student') throw new Error('email này đang là sinh viên');
+      if (isDel_(r.xoa)) {
+        if (!cur) return res('Không có trên Firebase (đã xóa)', 'giữ');
+        if (cur.role === 'admin' && countAdmins() <= 1) throw new Error('không xóa admin cuối cùng');
+        const rooms = fsRoomsOfLecturer_(r.email);
+        if (rooms.length) throw new Error('còn phân công ở ' + rooms.length + ' môn; gỡ phân công trong web app trước');
+        fsDelete_('users/' + r.email);
+        delete users[r.email];
+        return res('✓ Đã xóa', 'xóa');
+      }
+      if (!r.ho_ten) throw new Error('thiếu ho_ten');
+      const role = normRole_(r.vai_tro);
+      if (cur && cur.role === 'admin' && role !== 'admin' && countAdmins() <= 1) throw new Error('không hạ quyền admin cuối cùng');
+      const data = { email: r.email, name: r.ho_ten, title: r.chuc_danh, role: role };
+      if (cur && Object.keys(data).every((k) => (cur[k] || '') === data[k])) return res('Không đổi', 'giữ');
+      fsUpsert_('users/' + r.email, Object.assign(data, { updatedAt: new Date() }));
+      users[r.email] = Object.assign({}, cur, data);
+      res(cur ? '✓ Đã cập nhật' : '✓ Đã tạo', cur ? 'sửa' : 'tạo');
+    } catch (e) { res('✗ ' + e.message, 'lỗi'); }
+  });
+  writeResults_(sh, resultCol, results);
+  return tally_(results);
+}
+
+function normRole_(v) {
+  const s = String(v || '').trim().toLowerCase();
+  if (!s || ['lecturer', 'gv', 'giảng viên', 'giang vien', 'giangvien'].indexOf(s) >= 0) return 'lecturer';
+  if (s === 'admin') return 'admin';
+  throw new Error('vai_tro phải là lecturer hoặc admin');
+}
+
+function syncStudents_(sh, users, courses) {
+  const { rows, resultCol } = readTab_(sh, SYNC_TABS.SinhVien);
+  const byKey = {};
+  courses.forEach((c) => {
+    const id = c._path.split('/')[1];
+    byKey[id.toLowerCase()] = id;
+    if (c.code) byKey[String(c.code).trim().toLowerCase()] = id;
+  });
+  const results = [];
+  const seen = {};
+  const touched = {};
+  rows.forEach((r) => {
+    const res = (m, k) => results.push([r._row, m, k]);
+    try {
+      if (!EMAIL_RE_.test(r.email)) throw new Error('email không hợp lệ');
+      if (seen[r.email]) throw new Error('trùng email với dòng ' + seen[r.email]);
+      seen[r.email] = r._row;
+      const cur = users[r.email];
+      if (cur && cur.role !== 'student') throw new Error('email này đang là ' + (cur.role === 'admin' ? 'admin' : 'giảng viên'));
+      if (isDel_(r.xoa)) {
+        if (!cur) return res('Không có trên Firebase (đã xóa)', 'giữ');
+        (cur.courseIds || []).forEach((c) => { fsDelete_('courses/' + c + '/students/' + r.email); touched[c] = 1; });
+        fsDelete_('users/' + r.email);
+        delete users[r.email];
+        return res('✓ Đã xóa', 'xóa');
+      }
+      const miss = [['mssv', r.mssv], ['ho_ten', r.ho_ten], ['ma_khoa', r.ma_khoa]].filter(([, v]) => !v).map(([k]) => k);
+      if (miss.length) throw new Error('thiếu ' + miss.join(', '));
+      const wanted = r.ma_khoa.split(/[,;]/).map((s) => s.trim()).filter(Boolean).map((k) => {
+        const id = byKey[k.toLowerCase()];
+        if (!id) throw new Error('không tìm thấy khóa "' + k + '" (tạo khóa trong web app trước)');
+        return id;
+      });
+      const had = (cur && cur.courseIds) || [];
+      const courseIds = had.concat(wanted.filter((c, i) => had.indexOf(c) < 0 && wanted.indexOf(c) === i));
+      const base = { studentId: r.mssv, name: r.ho_ten, email: r.email, className: r.lop };
+      const same = cur && Object.keys(base).every((k) => String(cur[k] || '') === base[k]) && courseIds.length === had.length;
+      if (same) return res('Không đổi', 'giữ');
+      fsUpsert_('users/' + r.email, Object.assign({}, base, { role: 'student', courseIds: courseIds, updatedAt: new Date() }));
+      courseIds.forEach((c) => {
+        const isNew = had.indexOf(c) < 0;
+        fsUpsert_('courses/' + c + '/students/' + r.email, isNew ? Object.assign({}, base, { importedAt: new Date() }) : base);
+        touched[c] = 1;
+      });
+      users[r.email] = Object.assign({}, cur, base, { role: 'student', courseIds: courseIds });
+      res(cur ? '✓ Đã cập nhật' : '✓ Đã tạo', cur ? 'sửa' : 'tạo');
+    } catch (e) { res('✗ ' + e.message, 'lỗi'); }
+  });
+  // Đếm lại sĩ số từ dữ liệu thật thay vì cộng/trừ, để chạy lại bao nhiêu lần cũng đúng.
+  Object.keys(touched).forEach((c) => fsPatch_('courses/' + c, { studentCount: fsList_('courses/' + c + '/students').length }));
+  writeResults_(sh, resultCol, results);
+  return tally_(results);
+}
+
+function fsRoomsOfLecturer_(email) {
+  const q = { from: [{ collectionId: 'rooms' }], where: { fieldFilter: { field: { fieldPath: 'lecturerEmails' }, op: 'ARRAY_CONTAINS', value: { stringValue: email } } } };
+  const res = fsFetch_(FS_URL + ':runQuery', { method: 'post', payload: JSON.stringify({ structuredQuery: q }) }) || [];
+  return res.filter((r) => r.document);
+}
+
+function alert_(msg) {
+  try { SpreadsheetApp.getUi().alert(msg); } catch (e) { console.log(msg); } // chạy từ trình soạn thảo thì không có UI
+}
+
 // ============================ Firestore REST ============================
 function fsFetch_(url, opts) {
   opts = opts || {};
@@ -250,6 +451,14 @@ function fsPatch_(path, obj) {
   Object.keys(obj).forEach((k) => { fields[k] = toValue_(obj[k]); });
   return fsFetch_(docUrl_(path) + '?' + mask + '&currentDocument.exists=true', { method: 'patch', payload: JSON.stringify({ fields: fields }) });
 }
+/** Tạo mới hoặc ghi đè các trường được nêu (giữ nguyên trường khác). */
+function fsUpsert_(path, obj) {
+  const mask = Object.keys(obj).map((k) => 'updateMask.fieldPaths=' + encodeURIComponent(k)).join('&');
+  const fields = {};
+  Object.keys(obj).forEach((k) => { fields[k] = toValue_(obj[k]); });
+  return fsFetch_(docUrl_(path) + '?' + mask, { method: 'patch', payload: JSON.stringify({ fields: fields }) });
+}
+function fsDelete_(path) { return fsFetch_(docUrl_(path), { method: 'delete' }); }
 function fsList_(collectionPath) {
   const out = [];
   let token = '';
