@@ -41,14 +41,57 @@ export async function roomPage(view, [roomId, tab = 'overview', sub]) {
     <div class="lect-row">
       ${lect.length ? lect.map((l) => html`<div class="row">${avatar(l.name)}<div><b>${t('lecturer')}: ${l.name}</b><div class="muted xs">${l.email}</div></div></div>`) : html`<span class="muted">${t('notAssigned')}</span>`}
       <span class="grow"></span>
-      ${lect.length ? html`<a class="btn btn-sm" href="mailto:${lect.map((l) => l.email).join(',')}">${icon('mail', 15)} ${t('sendEmail')}</a>` : ''}
+      ${manage || lect.length ? html`<button type="button" class="btn btn-sm" data-act="email">${icon('mail', 15)} ${manage ? (lang === 'vi' ? 'Email cả lớp' : 'Email the class') : (lang === 'vi' ? 'Email giảng viên' : 'Email lecturer')}</button>` : ''}
       ${isStudent() && !isReadOnly(course) ? html`<a class="btn btn-sm btn-soft" href="#/room/${room.id}/qa/new">${icon('message', 15)} ${t('askLecturer')}</a>` : ''}
     </div>
     <nav class="tabs">${tabs.map((k) => html`<a href="#/room/${room.id}/${k}" class="${k === tab ? 'on' : ''}">${t('tab_' + k)}</a>`)}</nav>
     <div id="tab"></div>`);
+  view.querySelector('[data-act=email]')?.addEventListener('click', () => emailDialog(room, manage).catch(showError));
   const box = view.querySelector('#tab');
   const args = { room, course, manage, edit, sub };
   await ({ overview, announcements, schedule, materials, qa, students })[tab](box, args);
+}
+
+// ---------------- Gửi email ----------------
+// Trước đây nút là liên kết mailto: tới chính email GV — GV bấm thì (nếu máy có ứng dụng mail) chỉ tự gửi cho mình,
+// còn máy không cài ứng dụng mail mặc định thì mailto: không làm gì cả. Nay: GV/admin gửi cho cả lớp (BCC),
+// SV gửi cho GV; mở Gmail trên web (không cần ứng dụng mail), kèm mailto: và nút sao chép địa chỉ để dự phòng.
+async function emailDialog(room, manage) {
+  const L = (vi, en) => (lang === 'vi' ? vi : en);
+  const me = state.profile.email;
+  let to;
+  if (manage) {
+    const removed = new Set(room.removedStudentEmails || []);
+    const course = (await api.listCourseStudents(room.courseId)).map((s) => s.email).filter((e) => e && !removed.has(e));
+    to = [...new Set([...course, ...(room.extraStudentEmails || [])])];
+  } else to = (room.lecturers || []).map((l) => l.email);
+  to = to.filter((e) => e && e !== me);
+  const subject = `[${room.subjectName}${room.subjectCode ? ' – ' + room.subjectCode : ''}] `;
+  const field = manage ? 'bcc' : 'to';
+  const gmail = `https://mail.google.com/mail/?view=cm&fs=1&${field}=${encodeURIComponent(to.join(','))}&su=${encodeURIComponent(subject)}`;
+  const mailto = manage ? `mailto:?bcc=${encodeURIComponent(to.join(','))}&subject=${encodeURIComponent(subject)}` : `mailto:${to.join(',')}?subject=${encodeURIComponent(subject)}`;
+  return openModal({
+    title: manage ? L('Email cả lớp', 'Email the class') : L('Email giảng viên', 'Email the lecturer'), iconName: 'mail', hideFooter: true,
+    body: to.length ? html`
+      <p class="muted small" style="margin-top:0">${manage
+        ? L(`Gửi tới ${to.length} sinh viên của môn này. Địa chỉ được đặt ở BCC nên sinh viên không thấy email của nhau.`, `Sends to ${to.length} students of this subject, in BCC so they don't see each other's addresses.`)
+        : L('Gửi email trực tiếp cho giảng viên phụ trách môn này.', 'Email the lecturer of this subject directly.')}</p>
+      <label class="field"><span>${manage ? 'BCC' : L('Người nhận', 'To')} (${to.length})</span><textarea class="input" rows="${manage ? 4 : 2}" readonly data-to>${to.join(', ')}</textarea></label>
+      <div class="row wrap mt">
+        <a class="btn btn-primary btn-sm" href="${gmail}" target="_blank" rel="noopener" data-close>${icon('mail', 15)} ${L('Soạn bằng Gmail', 'Compose in Gmail')}</a>
+        <a class="btn btn-sm" href="${mailto}" data-close>${L('Mở ứng dụng email', 'Open mail app')}</a>
+        <button type="button" class="btn btn-sm" data-copy>${icon('file', 15)} ${L('Sao chép địa chỉ', 'Copy addresses')}</button>
+      </div>
+      <div class="hint mt">${L('Nếu Gmail không mở đúng tài khoản, hãy sao chép địa chỉ rồi dán vào ô Bcc/Người nhận trong hộp thư của bạn.', 'If Gmail opens the wrong account, copy the addresses and paste them into your mailbox.')}</div>`
+      : empty(manage ? L('Môn này chưa có sinh viên có email.', 'No student emails in this subject yet.') : t('notAssigned'), 'mail'),
+    onMount: (form) => {
+      form.querySelector('[data-copy]')?.addEventListener('click', async () => {
+        const ta = form.querySelector('[data-to]');
+        try { await navigator.clipboard.writeText(ta.value); } catch { ta.select(); document.execCommand('copy'); }
+        toast(L('Đã sao chép địa chỉ email', 'Addresses copied'));
+      });
+    },
+  });
 }
 
 // ---------------- Tổng quan ----------------

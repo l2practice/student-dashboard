@@ -378,3 +378,16 @@ a.card.stat:hover { border-color: var(--primary-100); }
   .tbl.cards td::before { content: attr(data-l); color: var(--muted); min-width: 90px; font-size: 12px; }
   .tbl.cards td.acts { justify-content: flex-end; }
 }
+
+/* Môn học (SV): danh sách dọc, mỗi môn một khối thông tin */
+.subj-list { display: grid; gap: 12px; }
+.subj-row { display: flex; gap: 14px; align-items: flex-start; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; transition: border-color .15s, box-shadow .15s; }
+.subj-row:hover { border-color: var(--c); box-shadow: 0 6px 18px rgba(16, 24, 40, .07); }
+.subj-row .subj-name { display: block; font-size: 15.5px; margin-bottom: 8px; }
+.subj-row > .muted { align-self: center; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font-size: 13.5px; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.meter { display: inline-block; width: 140px; max-width: 100%; height: 6px; border-radius: 99px; background: var(--line-2); overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--c, var(--primary)); border-radius: inherit; }
+@media (max-width: 560px) { .facts { grid-template-columns: 1fr; gap: 2px; } .facts dd { margin-bottom: 6px; } }

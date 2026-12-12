@@ -7,6 +7,7 @@ import { html, icon, raw, avatar, toast, showError, esc, roomColor } from './ui.
 import { ctx, loadCtx, invalidate, feed } from './ctx.js';
 import { studentHome, lecturerHome, subjectsPage, schedulePage, announcementsPage, qaPage } from './views/pages.js';
 import { roomPage } from './views/room.js';
+import { inboxPage } from './views/inbox.js';
 
 const root = document.getElementById('app');
 const school = () => (lang === 'vi' ? SCHOOL_VI : SCHOOL_EN);
@@ -20,6 +21,7 @@ const ROUTES = {
   announcements: { all: announcementsPage },
   qa: { all: qaPage },
   room: { all: roomPage },
+  inbox: { student: inboxPage, admin: inboxPage },
   courses: { admin: (v, p) => (p[0] === 'new' ? admin('courseFormPage')(v, []) : admin('coursesPage')(v, p)) },
   course: { admin: admin('courseDetail') },
   rooms: { admin: admin('roomsPage') },
@@ -34,7 +36,7 @@ const NAV = {
   lecturer: [['home', 'home', 'nav_home'], ['subjects', 'book', 'nav_myClasses'], ['schedule', 'calendar', 'nav_schedule'], ['qa', 'message', 'nav_studentQa'], ['announcements', 'megaphone', 'nav_announcements']],
   admin: [['home', 'grid', 'nav_overview'], ['courses', 'layers', 'nav_courses'], ['rooms', 'book', 'nav_rooms'], ['assign', 'users', 'nav_assign'],
     ['students', 'cap', 'nav_students'], ['lecturers', 'user', 'nav_lecturers'], ['import', 'upload', 'nav_import'], ['settings', 'sliders', 'nav_settings'],
-    '-', ['schedule', 'calendar', 'nav_schedule'], ['qa', 'message', 'nav_qa'], ['announcements', 'megaphone', 'nav_announcements']],
+    '-', ['schedule', 'calendar', 'nav_schedule'], ['qa', 'message', 'nav_qa'], ['inbox', 'inbox', 'nav_inbox'], ['announcements', 'megaphone', 'nav_announcements']],
 };
 const ACTIVE_ALIAS = { course: 'courses', room: null };
 
@@ -76,6 +78,7 @@ async function renderShell() {
   await loadCtx();
   const items = NAV[p.role];
   const pending = p.role === 'lecturer' ? (await feed('questions')).filter((q) => q.status === 'open').length : 0;
+  const inboxOpen = p.role === 'admin' ? (await api.listInbox().catch(() => [])).filter((q) => q.status === 'open').length : 0;
   const recent = (await feed('announcements')).some((a) => Date.now() - a.createdAt < 3 * 864e5);
   const course = p.role === 'student' ? (ctx.courses.find((c) => c.status === 'active') || ctx.courses[0]) : null;
   root.innerHTML = String(html`<div class="shell">
@@ -83,7 +86,7 @@ async function renderShell() {
       <a class="brand" href="#/home"><span class="brand-logo">${icon('cap', 22)}</span><span><b>${APP_NAME}</b><small>${school()}<br>${lang === 'vi' ? 'Hệ đào tạo thường xuyên' : 'Continuing Education'}</small></span></a>
       <div class="nav-group">${t(p.role === 'admin' ? 'navGroupAdmin' : p.role === 'lecturer' ? 'navGroupTeach' : 'navGroupStudy')}</div>
       <nav class="nav">${items.map((it) => it === '-' ? html`<div class="nav-group">${t('navGroupTeach')}</div>` : html`
-        <a href="#/${it[0]}" data-key="${it[0]}">${icon(it[1], 18)}<span>${t(it[2])}</span>${it[0] === 'qa' && pending ? html`<span class="badge">${pending}</span>` : ''}</a>`)}</nav>
+        <a href="#/${it[0]}" data-key="${it[0]}">${icon(it[1], 18)}<span>${t(it[2])}</span>${it[0] === 'qa' && pending ? html`<span class="badge">${pending}</span>` : ''}${it[0] === 'inbox' && inboxOpen ? html`<span class="badge">${inboxOpen}</span>` : ''}</a>`)}</nav>
       <div class="side-foot">${DEMO ? html`<div class="demo"><b>${t('demoTitle')}</b><br>${lang === 'vi' ? 'Đổi vai trò để xem các giao diện khác.' : 'Switch roles to see other views.'}<button class="btn btn-sm" data-act="switch">${icon('refresh', 14)} ${lang === 'vi' ? 'Đổi vai trò' : 'Switch role'}</button></div>` : ''}</div>
     </aside>
     <div class="main">

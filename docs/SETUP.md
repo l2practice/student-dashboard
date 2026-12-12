@@ -81,6 +81,7 @@ Từ đây, admin thêm giảng viên, khóa học và sinh viên ngay trong ứ
    | `FIREBASE_API_KEY` | `apiKey` ở bước 1.3 |
    | `APP_URL` | `https://l2practice.github.io/student-dashboard/` |
    | `DRIVE_FOLDER_ID` | *(tùy chọn)* ID thư mục Drive chứa tài liệu. Để trống thì script tự tạo thư mục “DNU Learn – Tài liệu”. |
+   | `ADMIN_EMAILS` | *(tùy chọn)* Email nhận thông báo “Câu hỏi chung” của sinh viên, phân cách bằng dấu phẩy. Để trống thì gửi cho mọi tài khoản có vai trò admin. |
 
 5. Trong Editor, chọn hàm `checkSetup` → **Run** → cấp quyền. Execution log phải in ra “Đọc Firestore OK”.
 6. Chạy hàm `installDailyBackup` một lần để bật sao lưu tự động lúc 2 giờ sáng mỗi ngày.

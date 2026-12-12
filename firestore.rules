@@ -117,5 +117,28 @@ service cloud.firestore {
         }
       }
     }
+
+    // ---------- Câu hỏi chung gửi Ban quản lý (admin), không thuộc môn nào ----------
+    match /inbox/{qid} {
+      function isAuthor() { return signedIn() && resource.data.authorEmail == myEmail(); }
+      allow read: if isAdmin() || isAuthor();
+      allow create: if hasProfile() && me().role == 'student' && authoredByMe()
+        && request.resource.data.status == 'open' && request.resource.data.replyCount == 0
+        && request.resource.data.title is string && request.resource.data.title.size() <= 300
+        && request.resource.data.body is string && request.resource.data.body.size() <= 10000;
+      // Admin: đổi trạng thái khi trả lời. Người hỏi: chỉ mở lại khi hỏi thêm.
+      allow update: if (isAdmin() && onlyChanges(['status', 'replyCount', 'lastReplyAt', 'updatedAt']))
+        || (isAuthor() && onlyChanges(['status', 'replyCount', 'lastReplyAt']) && request.resource.data.status == 'open');
+      allow delete: if isAdmin() || (isAuthor() && resource.data.get('replyCount', 0) == 0);
+
+      match /replies/{rid} {
+        function askedByMe() { return signedIn() && get(/databases/$(database)/documents/inbox/$(qid)).data.authorEmail == myEmail(); }
+        allow read: if isAdmin() || askedByMe();
+        allow create: if authoredByMe() && request.resource.data.body is string && request.resource.data.body.size() <= 10000 && (
+          (isAdmin() && request.resource.data.authorRole == 'admin')
+          || (askedByMe() && request.resource.data.authorRole == 'student'));
+        allow delete: if isAdmin();
+      }
+    }
   }
 }

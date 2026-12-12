@@ -163,3 +163,34 @@ test('GV lưu lịch học theo tuần và tạo nhiều buổi', async () => {
   await assertSucceeds(addDoc(collection(lec, 'rooms/r16/sessions'), { date: '2027-01-04', start: '18:00', end: '21:00', campus: 'CS1', location: 'P.201', authorEmail: LEC }));
   await assertFails(updateDoc(doc(as(LEC2), 'rooms/r16'), { weeks: 2 }));
 });
+
+test('câu hỏi chung (inbox): SV gửi admin, chỉ người hỏi và admin xem được', async () => {
+  const sv = as(SV), sv2 = as(SV2), lec = as(LEC), adm = as(ADMIN);
+  const q = { title: 'Học phí', body: 'Hạn đóng?', authorEmail: SV, status: 'open', replyCount: 0 };
+  await assertSucceeds(setDoc(doc(sv, 'inbox/g1'), q));
+  await assertFails(setDoc(doc(sv, 'inbox/g2'), { ...q, authorEmail: SV2 }));
+  await assertFails(setDoc(doc(sv, 'inbox/g3'), { ...q, status: 'answered' }));
+  await assertFails(setDoc(doc(lec, 'inbox/g4'), { ...q, authorEmail: LEC }));
+  // Đọc: người hỏi + admin; SV khác và GV không xem được
+  await assertSucceeds(getDoc(doc(sv, 'inbox/g1')));
+  await assertSucceeds(getDocs(query(collection(sv, 'inbox'), where('authorEmail', '==', SV))));
+  await assertFails(getDocs(collection(sv, 'inbox')));
+  await assertFails(getDoc(doc(sv2, 'inbox/g1')));
+  await assertFails(getDoc(doc(lec, 'inbox/g1')));
+  await assertSucceeds(getDocs(collection(adm, 'inbox')));
+  // Trả lời: admin trả lời; GV/SV khác không trả lời thay; người hỏi hỏi thêm
+  await assertSucceeds(addDoc(collection(adm, 'inbox/g1/replies'), { body: 'Trước 30/12', authorEmail: ADMIN, authorRole: 'admin' }));
+  await assertSucceeds(updateDoc(doc(adm, 'inbox/g1'), { status: 'answered', replyCount: 1 }));
+  await assertFails(updateDoc(doc(adm, 'inbox/g1'), { body: 'sửa' }));
+  await assertFails(addDoc(collection(lec, 'inbox/g1/replies'), { body: 'x', authorEmail: LEC, authorRole: 'lecturer' }));
+  await assertFails(addDoc(collection(sv2, 'inbox/g1/replies'), { body: 'x', authorEmail: SV2, authorRole: 'student' }));
+  await assertFails(addDoc(collection(sv, 'inbox/g1/replies'), { body: 'x', authorEmail: SV, authorRole: 'admin' }));
+  await assertSucceeds(addDoc(collection(sv, 'inbox/g1/replies'), { body: 'Cảm ơn', authorEmail: SV, authorRole: 'student' }));
+  await assertSucceeds(getDocs(collection(sv, 'inbox/g1/replies')));
+  await assertFails(getDocs(collection(sv2, 'inbox/g1/replies')));
+  await assertFails(updateDoc(doc(sv, 'inbox/g1'), { status: 'answered' }));
+  await assertSucceeds(updateDoc(doc(sv, 'inbox/g1'), { status: 'open', replyCount: 2 }));
+  // Đã có trả lời thì SV không xóa được; admin xóa được
+  await assertFails(deleteDoc(doc(sv, 'inbox/g1')));
+  await assertSucceeds(deleteDoc(doc(adm, 'inbox/g1')));
+});
