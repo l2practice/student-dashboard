@@ -596,7 +596,24 @@ export async function settingsPage(view) {
         <p class="muted">${t('backupSub')}</p>
         <button class="btn btn-primary" data-act="backup" ${gasReady() ? '' : raw('disabled')}>${icon('database', 16)} ${t('backupNow')}</button>
         <div class="hint" data-out></div></div>
+      <div class="card"><div class="card-head"><h2>${icon('send')} ${t('mailTestTitle')}</h2></div>
+        <p class="muted">${t('mailTestSub', { email: state.profile.email })}</p>
+        <button class="btn" data-act="test-mail" ${gasReady() ? '' : raw('disabled')}>${icon('send', 16)} ${t('mailTestBtn')}</button>
+        <div class="hint" data-mail-out style="white-space:pre-line"></div></div>
     </div>`);
+  on(view, 'click', '[data-act=test-mail]', async (e, b) => {
+    const out = view.querySelector('[data-mail-out]');
+    b.disabled = true; out.textContent = '…';
+    try {
+      const r = await gas('testMail');
+      out.textContent = t('mailTestOk', { to: r.to, sender: r.sender, admins: r.admins.join(', ') || '—', quota: r.quota })
+        + (r.sender === r.to ? '\n' + t('mailTestSelf') : '');
+      toast(t('mailTestSent'));
+    } catch (err) {
+      out.textContent = t('mailTestFail') + ' ' + (err.message === 'Failed to fetch' ? t('mailTestNoReach') : err.message);
+      showError(err);
+    } finally { b.disabled = false; }
+  });
   on(view, 'click', '[data-act=backup]', async (e, b) => {
     b.disabled = true;
     try { const r = await gas('backup'); toast(t('backupDone', { n: r.count })); view.querySelector('[data-out]').textContent = `${fmtDT(Date.now())} — ${r.count}`; }

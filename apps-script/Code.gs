@@ -56,6 +56,9 @@ function doPost(e) {
         if (user.role !== 'admin') throw new Error('Chỉ GV admin được xóa sinh viên');
         out = deleteStudentAuth_(req.email); break;
       case 'ping': out = { email: email, role: user.role }; break;
+      case 'testMail':
+        if (user.role !== 'admin') throw new Error('Chỉ admin được gửi email thử');
+        out = testMail_(email, user); break;
       default: throw new Error('Thao tác không hợp lệ');
     }
     return json_(Object.assign({ ok: true }, out));
@@ -384,6 +387,19 @@ function notifyInboxShare_(email, user, req) {
   return { sent: staff.length };
 }
 
+/** Nút "Kiểm tra email" (Cài đặt): gửi một email thử cho admin đang bấm và báo cấu hình liên quan. */
+function testMail_(email, user) {
+  const sender = runnerEmail_();
+  const admins = adminEmails_();
+  mail_([email], '[Learning Dashboard] Email thử', {
+    heading: 'Email thử thành công', badge: 'Kiểm tra cấu hình',
+    intro: 'Nếu bạn đọc được email này, Apps Script đã gửi email được. Email thông báo hỏi đáp sẽ gửi từ tài khoản ' + sender + '.',
+    blocks: [{ who: 'Cấu hình hiện tại', body: 'Người gửi: ' + sender + '\nAdmin nhận câu hỏi chung: ' + (admins.join(', ') || '(chưa có)') + '\nĐịa chỉ ứng dụng: ' + appUrl_(), kind: 'quote' }],
+    url: appUrl_(), cta: 'Mở Learning Dashboard',
+  });
+  return { to: email, sender: sender, admins: admins, quota: MailApp.getRemainingDailyQuota(), appUrl: appUrl_() };
+}
+
 function link_(roomId, qid) { return appUrl_() + '#/room/' + encodeURIComponent(roomId) + '/qa/' + encodeURIComponent(qid); }
 
 /**
@@ -519,6 +535,8 @@ function checkSetup() {
   const users = fsList_('users');
   console.log('Đọc Firestore OK –', users.length, 'người dùng; admin:', users.filter((u) => u.role === 'admin').map((u) => u._path).join(', ') || '(chưa có)');
   console.log('Google Sheet:', sheet_().getName());
+  console.log('Gửi email từ:', runnerEmail_(), '– còn', MailApp.getRemainingDailyQuota(), 'email hôm nay');
+  console.log('Admin nhận câu hỏi chung:', adminEmails_().join(', ') || '(chưa có)');
 }
 
 // ============================ Đồng bộ Sheet → Firestore ============================
