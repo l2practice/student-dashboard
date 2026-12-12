@@ -6,6 +6,8 @@
  * 2) Tải tài liệu lên Google Drive (GV phụ trách hoặc admin).
  * 3) Sao lưu toàn bộ Firestore sang Google Sheet này (thủ công + hằng ngày).
  * 4) Nhập tài khoản GV/SV từ tab GiangVien/SinhVien của Sheet này lên Firestore (menu DNU Learn).
+ * 5) Đăng nhập bằng mật khẩu: tạo đăng nhập Email/Password với mật khẩu mặc định (knn2026) cho mọi tài khoản;
+ *    tra MSSV → email khi đăng nhập (chỉ trả email khi MSSV + mật khẩu đúng).
  *
  * Mọi yêu cầu từ web app phải kèm Firebase ID token; script xác minh token,
  * đọc hồ sơ users/{email} và kiểm tra quyền trước khi làm bất cứ việc gì.
@@ -14,6 +16,7 @@
  * Script Properties cần đặt (Project Settings → Script Properties):
  *   FIREBASE_API_KEY  – apiKey trong cấu hình web Firebase (bắt buộc)
  *   APP_URL           – địa chỉ web app, vd https://l2practice.github.io/student-dashboard/
+ *   DEFAULT_PASSWORD  – (tùy chọn) mật khẩu mặc định cho tài khoản mới, mặc định knn2026
  *   DRIVE_FOLDER_ID   – (tùy chọn) thư mục Drive chứa tài liệu; để trống sẽ tự tạo
  *   ADMIN_EMAILS      – (tùy chọn) email nhận câu hỏi chung, phân cách bằng dấu phẩy; để trống = mọi admin
  * Xem docs/SETUP.md để biết các bước triển khai.
@@ -32,6 +35,8 @@ function doGet() { return json_({ ok: true, service: 'DNU Learn backend' }); }
 function doPost(e) {
   try {
     const req = JSON.parse(e.postData.contents);
+    // Thao tác duy nhất không cần đăng nhập trước: đăng nhập bằng MSSV.
+    if (req.action === 'loginLookup') return json_(Object.assign({ ok: true }, loginLookup_(req)));
     const email = verifyIdToken_(req.idToken);
     const user = fsGet_('users/' + email);
     if (!user || !user.role) throw new Error('Tài khoản chưa được cấp quyền');
@@ -45,13 +50,14 @@ function doPost(e) {
       case 'backup':
         if (user.role !== 'admin') throw new Error('Chỉ GV admin được sao lưu');
         out = { count: backupAll() }; break;
+      case 'issuePasswords': out = issuePasswords_(user, req); break;
       case 'ping': out = { email: email, role: user.role }; break;
       default: throw new Error('Thao tác không hợp lệ');
     }
     return json_(Object.assign({ ok: true }, out));
   } catch (err) {
     console.error(err);
-    return json_({ ok: false, error: String(err && err.message || err) });
+    return json_({ ok: false, error: String(err && err.message || err), code: (err && err.code) || '' });
   }
 }
 
@@ -65,9 +71,7 @@ function verifyIdToken_(idToken) {
   const key = 'tok_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, idToken));
   const hit = cache.get(key);
   if (hit) return hit;
-  const apiKey = prop_('FIREBASE_API_KEY');
-  if (!apiKey) throw new Error('Chưa đặt FIREBASE_API_KEY trong Script Properties');
-  const res = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + encodeURIComponent(apiKey), {
+  const res = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + encodeURIComponent(apiKey_()), {
     method: 'post', contentType: 'application/json', payload: JSON.stringify({ idToken: idToken }), muteHttpExceptions: true,
   });
   const body = JSON.parse(res.getContentText() || '{}');
@@ -77,6 +81,130 @@ function verifyIdToken_(idToken) {
   const email = String(u.email).toLowerCase();
   cache.put(key, email, 300);
   return email;
+}
+
+function apiKey_() {
+  const k = prop_('FIREBASE_API_KEY');
+  if (!k) throw new Error('Chưa đặt FIREBASE_API_KEY trong Script Properties');
+  return k;
+}
+
+// ============================ Đăng nhập bằng mật khẩu ============================
+/*
+ * - Mỗi tài khoản trong users/ được tạo thêm đăng nhập Email/Password trong Firebase Authentication với
+ *   MẬT KHẨU MẶC ĐỊNH chung (Script Property DEFAULT_PASSWORD, mặc định "knn2026"). Không gửi email.
+ *   Hồ sơ users/{email} được đánh dấu mustChangePassword = true → web app bắt đổi mật khẩu lần đầu.
+ * - Gmail vẫn đăng nhập bằng Google được như cũ; mật khẩu chỉ là cách thứ hai.
+ * - Gọi Admin API của Identity Toolkit bằng OAuth token của tài khoản chạy script → tài khoản đó cần
+ *   vai trò IAM "Firebase Authentication Admin" (roles/firebaseauth.admin) trên project Firebase.
+ * - Đăng nhập bằng MSSV: client gửi MSSV + mật khẩu; script tìm email theo MSSV rồi thử mật khẩu với
+ *   Firebase. Chỉ khi đúng cả hai mới trả về email (client đăng nhập lại bằng email đó). Sai MSSV hay sai
+ *   mật khẩu đều trả cùng một thông báo.
+ */
+const defaultPassword_ = () => prop_('DEFAULT_PASSWORD', 'knn2026');
+const AUTH_ADMIN_URL = 'https://identitytoolkit.googleapis.com/v1/projects/' + PROJECT_ID;
+const LOGIN_MAX_FAILS = 10;      // số lần sai tối đa cho một MSSV …
+const LOGIN_LOCK_SECONDS = 900;  // … trong 15 phút
+
+function loginLookup_(req) {
+  const id = String(req.id || '').trim();
+  const pw = String(req.password || '');
+  const bad = () => {
+    Utilities.sleep(300 + Math.floor(Math.random() * 400)); // làm mờ chênh lệch thời gian giữa "sai MSSV" và "sai mật khẩu"
+    const e = new Error('MSSV hoặc mật khẩu không đúng'); e.code = 'bad'; return e;
+  };
+  if (!/^[A-Za-z0-9._-]{2,30}$/.test(id) || !pw || pw.length > 128) throw bad();
+  const cache = CacheService.getScriptCache();
+  const key = 'login_' + id.toLowerCase();
+  const fails = Number(cache.get(key) || 0);
+  if (fails >= LOGIN_MAX_FAILS) { const e = new Error('Sai quá nhiều lần. Vui lòng thử lại sau 15 phút.'); e.code = 'throttled'; throw e; }
+  const hits = fsQueryEq_('users', 'studentId', id).filter((u) => u.role === 'student');
+  const email = hits.length === 1 ? hits[0]._path.split('/')[1] : '';
+  if (email && passwordOk_(email, pw)) { cache.remove(key); return { email: email }; }
+  cache.put(key, String(fails + 1), LOGIN_LOCK_SECONDS);
+  throw bad();
+}
+
+function passwordOk_(email, password) {
+  const res = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + encodeURIComponent(apiKey_()), {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    payload: JSON.stringify({ email: email, password: password, returnSecureToken: true }),
+  });
+  return res.getResponseCode() === 200;
+}
+
+/** Web app (admin): tạo tài khoản mật khẩu mặc định. force = đặt lại về mật khẩu mặc định kể cả khi đã có. */
+function issuePasswords_(user, req) {
+  if (user.role === 'lecturer') return issueForNewStudents_(req);
+  if (user.role !== 'admin') throw new Error('Chỉ GV admin được đặt lại mật khẩu');
+  const emails = [];
+  (req.emails || []).forEach((x) => {
+    const e = String(x || '').trim().toLowerCase();
+    if (EMAIL_RE_.test(e) && emails.indexOf(e) < 0) emails.push(e);
+  });
+  if (emails.length > 200) throw new Error('Tối đa 200 email mỗi lần');
+  return issuePasswordsFor_(emails, !!req.force);
+}
+
+/**
+ * GV thêm SV mới vào môn → tạo mật khẩu mặc định cho SV đó. Chỉ cho hồ sơ vai trò student CHƯA có mật khẩu
+ * (không đặt lại được mật khẩu người khác), tối đa 50 email mỗi lần.
+ */
+function issueForNewStudents_(req) {
+  const emails = (req.emails || []).map((x) => String(x || '').trim().toLowerCase()).filter((e) => EMAIL_RE_.test(e)).slice(0, 50);
+  const ok = emails.filter((e) => { const u = fsGet_('users/' + e); return u && u.role === 'student' && !u.passwordIssuedAt; });
+  return issuePasswordsFor_(ok, false);
+}
+
+/** Menu Sheet: tạo đăng nhập mật khẩu mặc định cho mọi tài khoản chưa có. */
+function issuePendingPasswords() {
+  const pending = fsList_('users').filter(needsPassword_).map((u) => u._path.split('/')[1]);
+  const r = issuePasswordsFor_(pending, false);
+  alert_(passwordSummary_(r));
+  return r;
+}
+const needsPassword_ = (u) => !!u.role && !u.passwordIssuedAt;
+function passwordSummary_(r) {
+  return 'Mật khẩu mặc định: đã tạo ' + r.sent.length +
+    (r.failed.length ? ', lỗi ' + r.failed.length + ' (' + r.failed.slice(0, 3).join('; ') + (r.failed.length > 3 ? '…' : '') + ')' : '') + '.';
+}
+
+function issuePasswordsFor_(emails, force) {
+  const out = { sent: [], skipped: [], failed: [] };
+  const pw = defaultPassword_();
+  const started = Date.now();
+  emails.forEach((email) => {
+    try {
+      if (Date.now() - started > 4.5 * 60 * 1000) throw new Error('hết thời gian chạy, hãy chạy lại');
+      const u = fsGet_('users/' + email);
+      if (!u || !u.role) throw new Error('chưa có trong hệ thống');
+      if (!force && u.passwordIssuedAt) { out.skipped.push(email); return; }
+      setAuthPassword_(email, pw, u.name);
+      fsPatch_('users/' + email, { mustChangePassword: true, passwordIssuedAt: new Date() });
+      out.sent.push(email);
+    } catch (e) { out.failed.push(email + ': ' + e.message); }
+  });
+  return out;
+}
+
+function authAdmin_(path, body) {
+  const res = UrlFetchApp.fetch(AUTH_ADMIN_URL + path, {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify(body),
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'x-goog-user-project': PROJECT_ID },
+  });
+  const code = res.getResponseCode();
+  if (code === 403) throw new Error('Firebase Auth 403: tài khoản chạy script (' + runnerEmail_() + ') thiếu vai trò IAM "Firebase Authentication Admin"');
+  if (code >= 300) throw new Error('Firebase Auth ' + code + ': ' + res.getContentText().slice(0, 200));
+  return JSON.parse(res.getContentText() || '{}');
+}
+function runnerEmail_() { try { return Session.getEffectiveUser().getEmail() || '?'; } catch (e) { return '?'; } }
+
+/** Tạo tài khoản Email/Password, hoặc đặt lại mật khẩu nếu email đã có tài khoản (vd. từng đăng nhập bằng link). */
+function setAuthPassword_(email, password, name) {
+  const found = authAdmin_('/accounts:lookup', { email: [email] }).users || [];
+  // emailVerified = true: email do admin nhập (rules yêu cầu email_verified). Mật khẩu mặc định phải đổi ở lần đăng nhập đầu.
+  if (found.length) authAdmin_('/accounts:update', { localId: found[0].localId, password: password, emailVerified: true });
+  else authAdmin_('/accounts', { email: email, password: password, emailVerified: true, displayName: name || undefined });
 }
 
 // ============================ Email ============================
@@ -299,6 +427,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('DNU Learn')
     .addItem('Đồng bộ lên Firebase', 'syncFromSheet')
     .addItem('Tạo tab GiangVien / SinhVien', 'setupSyncSheets')
+    .addItem('Tạo mật khẩu mặc định cho tài khoản chưa có', 'issuePendingPasswords')
     .addSeparator()
     .addItem('Sao lưu Firestore ngay', 'backupAll')
     .addToUi();
@@ -341,6 +470,12 @@ function syncFromSheet() {
     const stu = ss.getSheetByName('SinhVien');
     if (stu) summary.push('Sinh viên: ' + syncStudents_(stu, users, courses));
     if (!summary.length) summary.push('Chưa có tab GiangVien/SinhVien. Chọn "Tạo tab GiangVien / SinhVien" trước.');
+    // Tài khoản mới được tạo đăng nhập bằng mật khẩu mặc định ngay sau khi đồng bộ.
+    const pending = Object.keys(users).filter((e) => needsPassword_(Object.assign({}, users[e], { _path: 'users/' + e })));
+    if (pending.length) {
+      try { summary.push(passwordSummary_(issuePasswordsFor_(pending, false))); }
+      catch (e) { summary.push('Mật khẩu: lỗi ' + e.message); }
+    }
     console.log(summary.join('\n'));
     alert_(summary.join('\n') + '\n\nXem chi tiết từng dòng ở cột ket_qua.');
     return summary;
@@ -512,6 +647,13 @@ function syncStudents_(sh, users, courses) {
   Object.keys(touched).forEach((c) => fsPatch_('courses/' + c, { studentCount: fsList_('courses/' + c + '/students').length }));
   writeResults_(sh, resultCol, results);
   return tally_(results);
+}
+
+/** Truy vấn field == value (chuỗi), tối đa 2 kết quả (đủ để phát hiện trùng). */
+function fsQueryEq_(collectionId, field, value) {
+  const q = { from: [{ collectionId: collectionId }], where: { fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: { stringValue: value } } }, limit: 2 };
+  const res = fsFetch_(FS_URL + ':runQuery', { method: 'post', payload: JSON.stringify({ structuredQuery: q }) }) || [];
+  return res.filter((r) => r.document).map((r) => fromDoc_(r.document));
 }
 
 function fsRoomsOfLecturer_(email) {

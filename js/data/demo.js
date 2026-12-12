@@ -17,14 +17,17 @@ let authCb = null;
 export function initAuth(onChange) {
   authCb = onChange;
   const e = localStorage.getItem('dnu-demo-user');
-  onChange(e ? { email: e, name: db.users[e]?.name || e, photo: '', verified: true } : null);
+  onChange(e ? demoUser(e) : null);
 }
+const demoUser = (email) => ({ email, name: db.users[email]?.name || email, photo: '', verified: true, providers: ['password'], signInProvider: 'password' });
 export function demoLogin(email) {
   localStorage.setItem('dnu-demo-user', email);
-  authCb({ email, name: db.users[email]?.name || email, photo: '', verified: true });
+  authCb(demoUser(email));
 }
 export const signInGoogle = async () => { throw new Error('Demo mode'); };
-export const sendLink = signInGoogle;
+export const signInPassword = signInGoogle;
+export const resetPassword = signInGoogle;
+export async function changePassword() { if (state.profile) state.profile.mustChangePassword = false; }
 export async function signOut() { localStorage.removeItem('dnu-demo-user'); authCb(null); }
 export const idToken = async () => 'demo';
 

@@ -1,5 +1,5 @@
 // Trang phòng môn học (khóa × môn): Tổng quan · Thông báo · Lịch học · Tài liệu · Hỏi đáp · Sinh viên
-import { api, gasReady, notify, uploadFile, MAX_UPLOAD_MB } from '../data/index.js';
+import { api, gas, gasReady, notify, uploadFile, MAX_UPLOAD_MB } from '../data/index.js';
 import { ctx, loadCtx, invalidateFeeds, byNewest, bySession } from '../ctx.js';
 import { state, canManageRoom, isAdmin, isStudent, isReadOnly } from '../state.js';
 import { t, lang } from '../i18n.js';
@@ -524,6 +524,8 @@ async function students(box, { room, course, edit }) {
       const inCourse = base.some((x) => x.email === email);
       await api.addRoomStudent(room, { email, studentId: d.studentId.trim(), name: d.name.trim(), className: d.className.trim() }, { inCourse });
       toast(t('saved')); reload();
+      // SV mới (chưa có mật khẩu) → Apps Script tạo đăng nhập bằng mật khẩu mặc định; đã có thì bỏ qua.
+      if (!inCourse) gas('issuePasswords', { emails: [email] }).catch((e) => console.warn('issuePasswords:', e));
     },
   }));
   on(box, 'click', '[data-act=export]', async () => {

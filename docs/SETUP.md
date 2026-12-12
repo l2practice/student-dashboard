@@ -15,8 +15,8 @@ Làm lần lượt 4 phần dưới đây. Phần 1 và 2 là bắt buộc. Ph�
 ### 1.2 Đăng nhập
 1. **Build → Authentication → Get started → Sign-in method**:
    - Bật **Google**.
-   - Bật **Email/Password**, rồi bật thêm mục **Email link (passwordless sign-in)**. Không cần bật đăng nhập bằng mật khẩu.
-   - Sinh viên đăng nhập bằng đúng email admin đã nhập (Excel hoặc tab `SinhVien`): email Gmail/Google Workspace dùng nút Google; email khác (Yahoo, Outlook, email trường không thuộc Google…) nhập email vào ô bên dưới → bấm **Gửi liên kết** → mở thư và bấm liên kết. Không cần mật khẩu. Nếu mở liên kết trên máy khác, trang sẽ hỏi lại email.
+   - Bật **Email/Password** (mục đầu tiên). Mục **Email link (passwordless sign-in)** không còn dùng để gửi link mới; để bật thì các link đã gửi trước đây vẫn mở được.
+   - Gmail dùng được nút **Đăng nhập bằng Google**. Mọi người (kể cả Gmail) cũng đăng nhập được bằng **MSSV hoặc email + mật khẩu**, mật khẩu mặc định `knn2026`, bắt đổi ở lần đầu (xem mục 3, *Mật khẩu mặc định*).
 2. **Authentication → Settings → Authorized domains → Add domain**: `l2practice.github.io`
 
 ### 1.3 Lấy cấu hình web
@@ -112,9 +112,19 @@ Quy tắc:
 - Xóa dòng khỏi sheet **không** xóa trên Firebase. Muốn xóa tài khoản, ghi `x` vào cột `xoa` rồi đồng bộ. GV còn được phân công môn nào thì phải gỡ phân công trong web app trước. Script không cho xóa hay hạ quyền admin cuối cùng.
 - `ma_khoa` chỉ **thêm** khóa vào hồ sơ SV. Gỡ SV khỏi một khóa thì làm trong web app.
 - Một email không thể vừa là GV vừa là SV; dòng như vậy sẽ báo lỗi.
-- Script ghi Firestore bằng quyền của tài khoản Google đang mở Sheet, nên tài khoản đó cần quyền IAM trên project Firebase (Cloud Datastore User + Service Usage Consumer).
+- Script ghi Firestore bằng quyền của tài khoản Google đang mở Sheet, nên tài khoản đó cần quyền IAM trên project Firebase (Cloud Datastore User + Service Usage Consumer + Firebase Authentication Admin).
 
-**Vì sao chọn “Anyone”?** Web app phải nhận được yêu cầu từ trình duyệt. Mọi yêu cầu đều kèm Firebase ID token, và script xác minh token rồi kiểm tra vai trò, phòng học trước khi gửi mail, nhận tệp hay sao lưu. Không có token hợp lệ thì script không làm gì.
+### Mật khẩu mặc định
+
+- Mọi tài khoản (SV, GV, admin) được Apps Script tạo thêm đăng nhập **Email/Password** trong Firebase Authentication với mật khẩu mặc định chung **`knn2026`** (đổi được bằng Script Property `DEFAULT_PASSWORD`). Không gửi email. Script ghi `mustChangePassword = true`, `passwordIssuedAt` vào `users/{email}`.
+- Đăng nhập: **MSSV hoặc email + mật khẩu**. Lần đầu, ứng dụng bắt đổi mật khẩu rồi mới cho vào; sau đó đổi ở mục **Tài khoản**. Gmail vẫn dùng nút Google được.
+- Tự chạy khi: admin nhập SV bằng Excel, thêm GV trong web app, GV thêm SV mới vào môn, hoặc **Đồng bộ lên Firebase** từ Sheet. Mỗi tài khoản chỉ tạo một lần (dựa vào `passwordIssuedAt`).
+- Quên mật khẩu: admin bấm 🔑 ở trang Quản lý sinh viên / giảng viên để đặt lại về mật khẩu mặc định. Nút **Tạo mật khẩu (n)** và menu Sheet **Tạo mật khẩu mặc định cho tài khoản chưa có** xử lý các tài khoản còn thiếu (vd. tài khoản có từ trước).
+- Tài khoản chạy script cần thêm vai trò IAM **Firebase Authentication Admin** (`roles/firebaseauth.admin`), và manifest có scope `identitytoolkit`.
+- **Đăng nhập bằng MSSV**: web app gửi MSSV + mật khẩu cho Apps Script; script chỉ trả email khi đúng cả hai, sai thì cùng một thông báo. Mỗi MSSV bị khóa 15 phút sau 10 lần sai.
+- **Lưu ý bảo mật**: mật khẩu mặc định là chung, nên ai biết MSSV của bạn khác đều có thể vào tài khoản đó cho tới khi chủ tài khoản đổi mật khẩu. Hãy nhắc SV đăng nhập và đổi mật khẩu sớm.
+
+**Vì sao chọn “Anyone”?** Web app phải nhận được yêu cầu từ trình duyệt. Mọi yêu cầu (trừ đăng nhập bằng MSSV, đã mô tả ở trên) đều kèm Firebase ID token, và script xác minh token rồi kiểm tra vai trò, phòng học trước khi gửi mail, nhận tệp hay sao lưu. Không có token hợp lệ thì script không làm gì.
 
 ### Giới hạn cần biết
 - **Email**: tài khoản Gmail thường gửi được khoảng 100 người nhận/ngày, Google Workspace khoảng 1.500. Email chỉ báo tin và dẫn về đúng câu hỏi; nội dung chính vẫn nằm trong ứng dụng.

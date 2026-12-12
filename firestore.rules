@@ -39,15 +39,19 @@ service cloud.firestore {
     // ---------- Người dùng ----------
     match /users/{email} {
       allow read: if isAdmin() || (signedIn() && myEmail() == email);
-      allow write: if isAdmin();
+      allow delete: if isAdmin();
+      // Người dùng chỉ được tự gỡ cờ "phải đổi mật khẩu" của chính mình (sau khi đổi mật khẩu).
+      allow update: if isAdmin()
+        || (signedIn() && myEmail() == email && onlyChanges(['mustChangePassword'])
+            && request.resource.data.mustChangePassword == false);
       // GV được tạo hồ sơ SINH VIÊN mới (chưa có trong hệ thống) khi thêm SV vào môn mình dạy.
       // Chỉ tạo, không sửa/xóa hồ sơ có sẵn, không gán khóa, không thể đặt vai trò khác 'student'.
-      allow create: if hasProfile() && me().role == 'lecturer'
+      allow create: if isAdmin() || (hasProfile() && me().role == 'lecturer'
         && email == request.resource.data.email
         && request.resource.data.role == 'student'
         && request.resource.data.courseIds == []
         && request.resource.data.keys().hasOnly(['email', 'name', 'studentId', 'className', 'role', 'courseIds', 'createdBy', 'updatedAt'])
-        && request.resource.data.createdBy == myEmail();
+        && request.resource.data.createdBy == myEmail());
     }
 
     // ---------- Khóa học ----------

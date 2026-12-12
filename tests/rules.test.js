@@ -126,6 +126,17 @@ test('admin quản lý toàn bộ', async () => {
   await assertSucceeds(deleteDoc(doc(db, 'rooms/r16/questions/q1')));
 });
 
+test('người dùng chỉ được tự gỡ cờ mustChangePassword của mình', async () => {
+  await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), `users/${SV}`), { mustChangePassword: true }));
+  const db = as(SV);
+  await assertSucceeds(updateDoc(doc(db, `users/${SV}`), { mustChangePassword: false }));
+  await assertFails(updateDoc(doc(db, `users/${SV}`), { mustChangePassword: true }));
+  await assertFails(updateDoc(doc(db, `users/${SV}`), { mustChangePassword: false, role: 'admin' }));
+  await assertFails(updateDoc(doc(db, `users/${SV}`), { passwordIssuedAt: null }));
+  await assertFails(updateDoc(doc(as(SV2), `users/${SV}`), { mustChangePassword: false }));
+  await assertFails(updateDoc(doc(as(SV, false), `users/${SV}`), { mustChangePassword: false }));
+});
+
 test('GV thêm/gỡ SV trong môn mình dạy (danh sách riêng của môn)', async () => {
   const lec = as(LEC), NEW = 'moi@gmail.com';
   // Gỡ SV của khóa khỏi môn r16 → SV mất quyền xem nội dung môn, môn khác của khóa vẫn xem được
