@@ -258,11 +258,14 @@ const EN = {
 const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DICT = { vi: VI, en: EN };
 
-export let lang = localStorage.getItem('lang') || 'vi';
-export function setLang(l) { lang = l; localStorage.setItem('lang', l); document.documentElement.lang = l; }
-/** Đổi ngôn ngữ cho màn hình hiện tại mà không lưu lựa chọn (trang đăng nhập luôn mở bằng tiếng Anh). */
+// Ngôn ngữ trong ứng dụng: mặc định tiếng Việt, chỉ đổi khi người dùng bấm VI/EN bên trong ứng dụng.
+// Dùng khóa 'appLang' (không dùng 'lang' cũ) để bỏ lựa chọn cũ từng bị trang đăng nhập ghi đè.
+const KEY = 'appLang';
+export const savedLang = () => localStorage.getItem(KEY) || 'vi';
+export let lang = savedLang();
+export function setLang(l) { lang = l; localStorage.setItem(KEY, l); document.documentElement.lang = l; }
+/** Đổi ngôn ngữ cho màn hình hiện tại mà không lưu (trang đăng nhập luôn mở bằng tiếng Anh). */
 export function useLang(l) { lang = l; document.documentElement.lang = l; }
-export const savedLang = () => localStorage.getItem('lang') || 'vi';
 document.documentElement.lang = lang;
 
 export function t(key, vars) {
