@@ -14,7 +14,7 @@ export const FIREBASE_CONFIG = {
 export const GAS_URL = 'https://script.google.com/macros/s/AKfycbydr2SMT_RPJ3GsVumdKed3mzRVYhJG-LmXu14yPMjyuQqw6iAPoqP6ah0GRqAsfWpSxg/exec';
 
 // Tên hiển thị
-export const APP_NAME = 'DNU Learn';
+export const APP_NAME = 'Learning Dashboard';
 export const SCHOOL_VI = 'Trường Đại học Đồng Nai';
 export const SCHOOL_EN = 'Dong Nai University';
 

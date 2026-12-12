@@ -1,4 +1,4 @@
-# Hướng dẫn triển khai DNU Learn
+# Hướng dẫn triển khai Learning Dashboard
 
 Làm lần lượt 4 phần dưới đây. Phần 1 và 2 là bắt buộc. Phần 3 (Apps Script) bật email, tải tệp lên Drive và sao lưu Google Sheet.
 
@@ -20,7 +20,7 @@ Làm lần lượt 4 phần dưới đây. Phần 1 và 2 là bắt buộc. Ph�
 2. **Authentication → Settings → Authorized domains → Add domain**: `l2practice.github.io`
 
 ### 1.3 Lấy cấu hình web
-1. **Project settings (⚙️) → General → Your apps → Add app → Web (</>)**, đặt tên `DNU Learn` (không cần Hosting).
+1. **Project settings (⚙️) → General → Your apps → Add app → Web (</>)**, đặt tên `Learning Dashboard` (không cần Hosting).
 2. Chép `apiKey`, `messagingSenderId` và `appId` vào `js/config.js`:
 
 ```js
@@ -80,7 +80,7 @@ Từ đây, admin thêm giảng viên, khóa học và sinh viên ngay trong ứ
    |---|---|
    | `FIREBASE_API_KEY` | `apiKey` ở bước 1.3 |
    | `APP_URL` | `https://l2practice.github.io/student-dashboard/` |
-   | `DRIVE_FOLDER_ID` | *(tùy chọn)* ID thư mục Drive chứa tài liệu. Để trống thì script tự tạo thư mục “DNU Learn – Tài liệu”. |
+   | `DRIVE_FOLDER_ID` | *(tùy chọn)* ID thư mục Drive chứa tài liệu. Để trống thì script tự tạo thư mục “Learning Dashboard – Tài liệu”. |
    | `ADMIN_EMAILS` | *(tùy chọn)* Email nhận thông báo “Câu hỏi chung” của sinh viên, phân cách bằng dấu phẩy. Để trống thì gửi cho mọi tài khoản có vai trò admin. |
 
 5. Trong Editor, chọn hàm `checkSetup` → **Run** → cấp quyền. Execution log phải in ra “Đọc Firestore OK”.
@@ -97,7 +97,7 @@ Từ đây, admin thêm giảng viên, khóa học và sinh viên ngay trong ứ
 
 Ngoài form trong web app, admin có thể quản lý tài khoản ngay trong Google Sheet chứa script:
 
-1. Mở lại Sheet (F5) → menu **DNU Learn → Tạo tab GiangVien / SinhVien**.
+1. Mở lại Sheet (F5) → menu **Learning Dashboard → Tạo tab GiangVien / SinhVien**.
 2. Điền dữ liệu từ hàng 2. Thứ tự cột không quan trọng, chỉ cần đúng tên tiêu đề:
 
    | Tab | Cột | Ghi chú |
@@ -105,7 +105,7 @@ Ngoài form trong web app, admin có thể quản lý tài khoản ngay trong Go
    | `GiangVien` | `email` · `ho_ten` · `chuc_danh` · `vai_tro` · `xoa` · `ket_qua` | `vai_tro`: `lecturer` (để trống cũng được) hoặc `admin` |
    | `SinhVien` | `email` · `mssv` · `ho_ten` · `ngay_sinh` · `so_dien_thoai` · `lop` · `ma_khoa` · `xoa` · `ket_qua` | `ma_khoa`: mã khóa đã tạo trong web app, vd `K17`; nhiều khóa cách nhau bằng dấu phẩy. `ngay_sinh` dạng dd/mm/yyyy, `so_dien_thoai` 10 số. Tab tạo trước đây: chạy lại **Tạo tab GiangVien / SinhVien** để thêm 2 cột mới vào cuối |
 
-3. **DNU Learn → Đồng bộ lên Firebase**. Cột `ket_qua` báo từng dòng: đã tạo, đã cập nhật, không đổi hoặc lỗi.
+3. **Learning Dashboard → Đồng bộ lên Firebase**. Cột `ket_qua` báo từng dòng: đã tạo, đã cập nhật, không đổi hoặc lỗi.
 
 Quy tắc:
 - Chỉ chạy khi bấm menu, không tự động. Chạy lại nhiều lần vẫn an toàn.

@@ -2,7 +2,7 @@
   "name": "dnu-learn-student-dashboard",
   "private": true,
   "type": "module",
-  "description": "DNU Learn – cổng học tập Đào tạo thường xuyên Sư phạm Tiếng Anh (Firebase + GitHub Pages)",
+  "description": "Learning Dashboard – cổng học tập Đào tạo thường xuyên Sư phạm Tiếng Anh (Firebase + GitHub Pages)",
   "scripts": {
     "serve": "npx --yes http-server -p 8765 -c-1 .",
     "build:vendor": "esbuild vendor/firebase-entry.js --bundle --format=esm --minify --target=es2020 --legal-comments=none --outfile=vendor/firebase.js && cp node_modules/exceljs/dist/exceljs.min.js vendor/",
