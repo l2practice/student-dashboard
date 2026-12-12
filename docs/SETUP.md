@@ -15,8 +15,8 @@ Làm lần lượt 4 phần dưới đây. Phần 1 và 2 là bắt buộc. Ph�
 ### 1.2 Đăng nhập
 1. **Build → Authentication → Get started → Sign-in method**:
    - Bật **Google**.
-   - Bật **Email/Password**, rồi bật thêm mục **Email link (passwordless sign-in)**. Không cần bật đăng nhập bằng mật khẩu.
-   - Sinh viên đăng nhập bằng đúng email admin đã nhập (Excel hoặc tab `SinhVien`): email Gmail/Google Workspace dùng nút Google; email khác (Yahoo, Outlook, email trường không thuộc Google…) nhập email vào ô bên dưới → bấm **Gửi liên kết** → mở thư và bấm liên kết. Không cần mật khẩu. Nếu mở liên kết trên máy khác, trang sẽ hỏi lại email.
+   - Bật **Email/Password** (mục đầu tiên). Mục **Email link (passwordless sign-in)** không còn dùng để gửi link mới; để bật thì các link đã gửi trước đây vẫn mở được.
+   - Email Gmail dùng nút **Đăng nhập bằng Google**. Email khác (Yahoo, Outlook, email trường…) đăng nhập bằng **email hoặc MSSV + mật khẩu**. Mật khẩu ngẫu nhiên do Apps Script tạo và gửi vào chính email đó khi admin thêm tài khoản (xem mục 3, *Mật khẩu cho email không phải Gmail*). Lần đầu đăng nhập, ứng dụng bắt đổi mật khẩu; sau đó đổi ở mục **Tài khoản**.
 2. **Authentication → Settings → Authorized domains → Add domain**: `l2practice.github.io`
 
 ### 1.3 Lấy cấu hình web
@@ -111,9 +111,18 @@ Quy tắc:
 - Xóa dòng khỏi sheet **không** xóa trên Firebase. Muốn xóa tài khoản, ghi `x` vào cột `xoa` rồi đồng bộ. GV còn được phân công môn nào thì phải gỡ phân công trong web app trước. Script không cho xóa hay hạ quyền admin cuối cùng.
 - `ma_khoa` chỉ **thêm** khóa vào hồ sơ SV. Gỡ SV khỏi một khóa thì làm trong web app.
 - Một email không thể vừa là GV vừa là SV; dòng như vậy sẽ báo lỗi.
-- Script ghi Firestore bằng quyền của tài khoản Google đang mở Sheet, nên tài khoản đó cần quyền IAM trên project Firebase (Cloud Datastore User + Service Usage Consumer).
+- Script ghi Firestore bằng quyền của tài khoản Google đang mở Sheet, nên tài khoản đó cần quyền IAM trên project Firebase (Cloud Datastore User + Service Usage Consumer + Firebase Authentication Admin).
 
-**Vì sao chọn “Anyone”?** Web app phải nhận được yêu cầu từ trình duyệt. Mọi yêu cầu đều kèm Firebase ID token, và script xác minh token rồi kiểm tra vai trò, phòng học trước khi gửi mail, nhận tệp hay sao lưu. Không có token hợp lệ thì script không làm gì.
+### Mật khẩu cho email không phải Gmail
+
+- Apps Script tạo tài khoản **Email/Password** trong Firebase Authentication với mật khẩu ngẫu nhiên 10 ký tự, gửi email kèm MSSV và link đăng nhập, rồi ghi `mustChangePassword = true`, `passwordIssuedAt` vào `users/{email}`.
+- Tự chạy khi: admin nhập SV bằng Excel, thêm GV trong web app, hoặc **Đồng bộ lên Firebase** từ Sheet. Mỗi email chỉ nhận một lần (dựa vào `passwordIssuedAt`).
+- Cấp lại: nút 🔑 ở trang Quản lý sinh viên / giảng viên (mật khẩu cũ mất hiệu lực). Nút **Gửi mật khẩu (n)** và menu Sheet **Gửi mật khẩu cho tài khoản chưa có** gửi cho những ai còn thiếu (vd. hôm trước hết hạn mức email).
+- Tài khoản chạy script cần thêm vai trò IAM **Firebase Authentication Admin** (`roles/firebaseauth.admin`), và manifest có scope `identitytoolkit`.
+- **Đăng nhập bằng MSSV**: web app gửi MSSV + mật khẩu cho Apps Script. Script tìm email theo MSSV rồi thử mật khẩu với Firebase, và chỉ trả email khi đúng cả hai. Sai MSSV hay sai mật khẩu đều nhận cùng một thông báo, nên không ai dò được MSSV nào tồn tại hay email của ai. Mỗi MSSV bị khóa 15 phút sau 10 lần sai.
+- **Quên mật khẩu**: nút trên trang đăng nhập gửi link đặt lại mật khẩu của Firebase (nhập email, không dùng MSSV). Hoặc nhờ admin bấm 🔑.
+
+**Vì sao chọn “Anyone”?** Web app phải nhận được yêu cầu từ trình duyệt. Mọi yêu cầu (trừ đăng nhập bằng MSSV, đã mô tả ở trên) đều kèm Firebase ID token, và script xác minh token rồi kiểm tra vai trò, phòng học trước khi gửi mail, nhận tệp hay sao lưu. Không có token hợp lệ thì script không làm gì.
 
 ### Giới hạn cần biết
 - **Email**: tài khoản Gmail thường gửi được khoảng 100 người nhận/ngày, Google Workspace khoảng 1.500. Email chỉ báo tin và dẫn về đúng câu hỏi; nội dung chính vẫn nằm trong ứng dụng.

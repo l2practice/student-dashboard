@@ -16,6 +16,39 @@ const head = (title, sub, actions = '') => html`<div class="page-head"><div><h1>
 const roomsOf = (cid) => ctx.rooms.filter((r) => r.courseId === cid);
 const nameOfStatus = (s) => t('st_' + s);
 
+// ---------- Mật khẩu (Apps Script tạo tài khoản Email/Password và gửi mật khẩu qua email) ----------
+const isGmail = (e) => /@(gmail|googlemail)\.com$/i.test(e);
+const needsPassword = (u) => !u.passwordIssuedAt && !isGmail(u.email);
+async function sendPasswords(emails, force = false) {
+  if (!gasReady() || !emails.length) return null;
+  toast(t('pwSending'));
+  const r = await gas('issuePasswords', { emails, force });
+  if (r.sent.length || !r.failed.length) toast(t('pwResult', { n: r.sent.length, q: r.quotaLeft }));
+  if (r.failed.length) toast(t('pwFailed', { n: r.failed.length, e: r.failed.slice(0, 2).join('; ') }), 'err');
+  return r;
+}
+const pwButton = (u) => (gasReady() ? html`<button class="icon-btn" data-act="pw" data-id="${u.email}" title="${t('sendPw')}" aria-label="${t('sendPw')}">${icon('key', 16)}</button>` : '');
+function bindPwButtons(view, onDone) {
+  on(view, 'click', '[data-act=pw]', async (e, b) => {
+    const email = b.dataset.id;
+    if (!(await confirmBox(t('sendPwConfirm', { email }), { title: t('sendPw'), danger: false, iconName: 'key' }))) return;
+    b.disabled = true;
+    try { await sendPasswords([email], true); onDone?.(); } catch (err) { showError(err); } finally { b.disabled = false; }
+  });
+}
+function bindPendingButton(view, getUsers, onDone) {
+  on(view, 'click', '[data-act=pending-pw]', async (e, b) => {
+    const emails = getUsers().filter(needsPassword).map((u) => u.email).slice(0, 100);
+    if (!(await confirmBox(t('pendingPwConfirm', { n: emails.length }), { title: t('pendingPwTitle', { n: emails.length }), danger: false, iconName: 'key' }))) return;
+    b.disabled = true;
+    try { await sendPasswords(emails); onDone?.(); } catch (err) { showError(err); b.disabled = false; }
+  });
+}
+const pendingButton = (users) => {
+  const n = users.filter(needsPassword).length;
+  return gasReady() && n ? html`<button class="btn" data-act="pending-pw" title="${t('pendingPwTitle', { n })}">${icon('key', 16)} ${t('pendingPw', { n })}</button>` : '';
+};
+
 // ================= Tổng quan =================
 export async function adminHome(view) {
   await loadCtx(true);
@@ -323,13 +356,13 @@ export async function lecturersPage(view) {
   const draw = () => {
     view.innerHTML = String(html`${crumbs(t('navGroupAdmin'), t('nav_lecturers'))}
       ${head(t('lecturerList'), lang === 'vi' ? 'Tài khoản giảng viên và GV admin (đăng nhập bằng email này)' : 'Lecturer and admin accounts (sign in with this email)',
-        html`<button class="btn btn-primary" data-act="add">${icon('plus', 16)} ${t('addLecturer')}</button>`)}
+        html`${pendingButton(users)}<button class="btn btn-primary" data-act="add">${icon('plus', 16)} ${t('addLecturer')}</button>`)}
       <div class="card">${users.length ? html`<div class="table-wrap"><table class="tbl cards"><thead><tr><th>STT</th><th>${t('fullName')}</th><th>Email</th><th>${t('roleLabel')}</th><th>${t('assignedRooms')}</th><th class="acts">${t('actions')}</th></tr></thead><tbody>
         ${users.map((u, i) => { const rs = ctx.rooms.filter((r) => (r.lecturerEmails || []).includes(u.email)); return html`<tr><td class="num" data-l="STT">${i + 1}</td>
           <td data-l="${t('fullName')}"><div class="row">${avatar(u.name, 'sm')}<div><b>${u.name}</b><div class="muted xs">${u.title || ''}</div></div></div></td>
           <td data-l="Email">${u.email}</td><td data-l="${t('roleLabel')}"><span class="pill ${u.role === 'admin' ? 'pill-orange' : 'pill-upcoming'}">${t('role_' + u.role)}</span></td>
           <td data-l="${t('assignedRooms')}">${rs.length ? rs.map((r) => html`<div class="small">${r.subjectName} <span class="muted">(${r.courseCode})</span></div>`) : html`<span class="muted">—</span>`}</td>
-          <td class="acts"><button class="icon-btn" data-act="edit" data-id="${u.email}">${icon('edit', 16)}</button>${u.email !== state.profile.email ? html`<button class="icon-btn danger" data-act="del" data-id="${u.email}">${icon('trash', 16)}</button>` : ''}</td></tr>`; })}
+          <td class="acts">${pwButton(u)}<button class="icon-btn" data-act="edit" data-id="${u.email}">${icon('edit', 16)}</button>${u.email !== state.profile.email ? html`<button class="icon-btn danger" data-act="del" data-id="${u.email}">${icon('trash', 16)}</button>` : ''}</td></tr>`; })}
       </tbody></table></div>` : empty()}</div>`);
   };
   const form = (u) => openModal({
@@ -352,8 +385,11 @@ export async function lecturersPage(view) {
         await loadCtx(true);
       }
       toast(t('saved')); load();
+      if (!u) sendPasswords([email]).then((r) => r && load()).catch(showError);
     },
   });
+  bindPwButtons(view, load);
+  bindPendingButton(view, () => users, load);
   on(view, 'click', '[data-act=add]', () => form());
   on(view, 'click', '[data-act=edit]', (e, b) => form(users.find((u) => u.email === b.dataset.id)));
   on(view, 'click', '[data-act=del]', async (e, b) => {
@@ -368,7 +404,9 @@ export async function lecturersPage(view) {
 // ================= Sinh viên =================
 export async function studentsPage(view) {
   await loadCtx(true);
-  const users = (await api.listUsers({ role: 'student' })).sort((a, b) => String(a.studentId).localeCompare(String(b.studentId)));
+  let users = [];
+  const reload = async () => { users = (await api.listUsers({ role: 'student' })).sort((a, b) => String(a.studentId).localeCompare(String(b.studentId))); };
+  await reload();
   let q = '', course = '', page = 0;
   const PER = 50;
   const draw = () => {
@@ -376,7 +414,7 @@ export async function studentsPage(view) {
     const list = users.filter((u) => (!course || (u.courseIds || []).includes(course)) && (!s || `${u.studentId} ${u.name} ${u.email} ${u.phone || ''}`.toLowerCase().includes(s)));
     const pages = Math.max(1, Math.ceil(list.length / PER)); page = Math.min(page, pages - 1);
     view.innerHTML = String(html`${crumbs(t('navGroupAdmin'), t('nav_students'))}
-      ${head(t('allStudents'), `${t('total')}: ${list.length}`, html`<a class="btn btn-primary" href="#/import">${icon('upload', 16)} ${t('importStudents')}</a>`)}
+      ${head(t('allStudents'), `${t('total')}: ${list.length}`, html`${pendingButton(users)}<a class="btn btn-primary" href="#/import">${icon('upload', 16)} ${t('importStudents')}</a>`)}
       <div class="card"><div class="row wrap" style="margin-bottom:12px">
         <div class="searchbox grow" style="max-width:340px">${icon('search', 16)}<input class="input" data-q value="${q}" placeholder="${t('studentId')}, ${t('fullName')}, Email…"></div>
         <select class="input" style="width:auto" data-course><option value="">${t('courseLabel')}: ${t('all')}</option>${ctx.courses.map((c) => html`<option value="${c.id}" ${course === c.id ? raw('selected') : ''}>${c.name}</option>`)}</select></div>
@@ -384,7 +422,7 @@ export async function studentsPage(view) {
         ${list.slice(page * PER, page * PER + PER).map((u, i) => html`<tr><td class="num" data-l="STT">${page * PER + i + 1}</td><td data-l="${t('studentId')}">${u.studentId}</td><td data-l="${t('fullName')}"><b>${u.name}</b></td><td data-l="${t('dob')}">${fmtD(u.dob)}</td>
           <td data-l="Email" class="muted">${u.email}</td><td data-l="${t('phone')}">${u.phone || ''}</td><td data-l="${t('className')}">${u.className || ''}</td>
           <td data-l="${t('enrolledCourses')}">${(u.courseIds || []).map((c) => html`<span class="pill pill-upcoming" style="margin:1px">${ctx.courseById[c]?.code || c}</span>`)}</td>
-          <td class="acts"><button class="icon-btn" data-act="edit" data-id="${u.email}">${icon('edit', 16)}</button></td></tr>`)}
+          <td class="acts">${pwButton(u)}<button class="icon-btn" data-act="edit" data-id="${u.email}">${icon('edit', 16)}</button></td></tr>`)}
       </tbody></table></div>
       ${pages > 1 ? html`<div class="row mt" style="justify-content:flex-end">${[...Array(pages)].map((_, i) => html`<button class="btn btn-sm ${i === page ? 'btn-primary' : ''}" data-page="${i}">${i + 1}</button>`)}</div>` : ''}` : empty()}</div>`);
   };
@@ -392,6 +430,9 @@ export async function studentsPage(view) {
   view.addEventListener('input', (e) => { if (e.target.matches('[data-q]')) { q = e.target.value; page = 0; draw(); const n = view.querySelector('[data-q]'); n.focus(); n.setSelectionRange(q.length, q.length); } });
   view.addEventListener('change', (e) => { if (e.target.matches('[data-course]')) { course = e.target.value; page = 0; draw(); } });
   on(view, 'click', '[data-page]', (e, b) => { page = Number(b.dataset.page); draw(); });
+  const refresh = async () => { await reload(); draw(); };
+  bindPwButtons(view, refresh);
+  bindPendingButton(view, () => users, refresh);
   on(view, 'click', '[data-act=edit]', (e, b) => {
     const u = users.find((x) => x.email === b.dataset.id);
     openModal({
@@ -506,7 +547,10 @@ export async function importPage(view, [courseId]) {
       const n = await api.importStudents(st.courseId, ok);
       invalidate();
       toast(t('importDone', { n, course: c.name }));
-      gas('backup').catch(() => {});
+      // SV dùng email không phải Gmail: tạo tài khoản mật khẩu và gửi email (chạy nền, có thông báo kết quả).
+      const existing = new Map((await api.listUsers({ role: 'student' })).map((u) => [u.email, u]));
+      const pending = ok.map((r) => existing.get(r.email.toLowerCase())).filter((u) => u && needsPassword(u)).map((u) => u.email);
+      sendPasswords(pending.slice(0, 150)).then(() => gas('backup')).catch(showError);
       location.hash = `#/course/${st.courseId}/students`;
     } catch (e) { showError(e); st.busy = false; st.step = 2; draw(); }
   });

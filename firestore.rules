@@ -33,7 +33,11 @@ service cloud.firestore {
     // ---------- Người dùng ----------
     match /users/{email} {
       allow read: if isAdmin() || (signedIn() && myEmail() == email);
-      allow write: if isAdmin();
+      allow create, delete: if isAdmin();
+      // Người dùng chỉ được tự gỡ cờ "phải đổi mật khẩu" của chính mình (sau khi đổi mật khẩu).
+      allow update: if isAdmin()
+        || (signedIn() && myEmail() == email && onlyChanges(['mustChangePassword'])
+            && request.resource.data.mustChangePassword == false);
     }
 
     // ---------- Khóa học ----------

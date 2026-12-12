@@ -22,7 +22,7 @@ Giao diện song ngữ Việt/Anh (công tắc kiểu iOS ở thanh trên cùng)
 
 ```
 GitHub Pages (HTML/CSS/JS thuần, không build)
-   │  Firebase Auth (Google / Email link)
+   │  Firebase Auth (Google / Email+mật khẩu)
    ├──────────────► Firestore  ◄── firestore.rules (phân quyền phía máy chủ)
    │
    └─ ID token ───► Google Apps Script Web App

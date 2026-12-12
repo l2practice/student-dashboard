@@ -1,11 +1,12 @@
 // Lớp dữ liệu Firebase (Auth + Firestore). Quyền truy cập thật sự được kiểm tra bởi firestore.rules.
 import {
   initializeApp, getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signOut as fbSignOut,
-  sendSignInLinkToEmail, isSignInWithEmailLink, signInWithEmailLink, connectAuthEmulator, signInWithEmailAndPassword,
+  isSignInWithEmailLink, signInWithEmailLink, connectAuthEmulator, signInWithEmailAndPassword,
+  EmailAuthProvider, reauthenticateWithCredential, updatePassword, sendPasswordResetEmail,
   getFirestore, connectFirestoreEmulator, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc,
   collection, query, where, serverTimestamp, arrayUnion, arrayRemove, writeBatch, increment,
 } from '../../vendor/firebase.js';
-import { FIREBASE_CONFIG, USE_EMULATOR } from '../config.js';
+import { FIREBASE_CONFIG, USE_EMULATOR, GAS_URL } from '../config.js';
 import { state } from '../state.js';
 
 const app = initializeApp(USE_EMULATOR && !FIREBASE_CONFIG.apiKey ? { ...FIREBASE_CONFIG, apiKey: 'emulator-key' } : FIREBASE_CONFIG);
@@ -30,19 +31,57 @@ const lower = (e) => String(e || '').trim().toLowerCase();
 
 // ---------------- Auth ----------------
 export function initAuth(onChange) {
+  // Liên kết đăng nhập qua email (cách cũ) — vẫn xử lý để các link đã gửi còn dùng được.
   if (isSignInWithEmailLink(auth, location.href)) {
     let email = localStorage.getItem('emailForSignIn') || prompt('Email:');
     if (email) signInWithEmailLink(auth, email, location.href)
       .then(() => { localStorage.removeItem('emailForSignIn'); history.replaceState(null, '', location.pathname + location.hash); })
       .catch((e) => alert(e.message));
   }
-  onAuthStateChanged(auth, (u) => onChange(u ? { email: lower(u.email), name: u.displayName || '', photo: u.photoURL || '', verified: u.emailVerified } : null));
+  onAuthStateChanged(auth, async (u) => {
+    if (!u) return onChange(null);
+    // Cách đăng nhập của phiên này (password | google.com | emailLink) — để biết có bắt đổi mật khẩu không.
+    const signInProvider = (await u.getIdTokenResult().catch(() => null))?.signInProvider || '';
+    onChange({
+      email: lower(u.email), name: u.displayName || '', photo: u.photoURL || '', verified: u.emailVerified,
+      providers: u.providerData.map((p) => p.providerId), signInProvider,
+    });
+  });
 }
 export const signInGoogle = () => signInWithPopup(auth, new GoogleAuthProvider());
-export async function sendLink(email) {
-  await sendSignInLinkToEmail(auth, email, { url: location.origin + location.pathname, handleCodeInApp: true });
-  localStorage.setItem('emailForSignIn', email);
+
+const BAD_LOGIN = ['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-email', 'auth/invalid-login-credentials'];
+const loginError = (code, message) => Object.assign(new Error(message || code), { code });
+/**
+ * Đăng nhập bằng email hoặc MSSV + mật khẩu.
+ * MSSV: Apps Script tra email và kiểm tra mật khẩu; chỉ trả email khi đúng cả hai (không lộ danh sách SV).
+ */
+export async function signInPassword(id, password) {
+  id = String(id || '').trim();
+  let email = id.toLowerCase();
+  if (!email.includes('@')) {
+    if (!GAS_URL) throw loginError('login/bad');
+    const res = await fetch(GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'loginLookup', id, password }) });
+    const j = await res.json().catch(() => ({ ok: false, error: 'Apps Script error' }));
+    if (!j.ok) throw loginError(j.code === 'bad' ? 'login/bad' : j.code === 'throttled' ? 'login/throttled' : 'login/server', j.error);
+    email = j.email;
+  }
+  try { await signInWithEmailAndPassword(auth, email, password); }
+  catch (e) { throw BAD_LOGIN.includes(e.code) ? loginError('login/bad') : e; }
 }
+/** Đổi mật khẩu: xác thực lại bằng mật khẩu hiện tại rồi đặt mật khẩu mới; gỡ cờ bắt đổi lần đầu. */
+export async function changePassword(current, next) {
+  const u = auth.currentUser;
+  try { await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, current)); }
+  catch (e) { throw BAD_LOGIN.includes(e.code) ? loginError('login/badCurrent') : e; }
+  await updatePassword(u, next);
+  if (state.profile?.mustChangePassword) {
+    await updateDoc(doc(db, 'users', lower(u.email)), { mustChangePassword: false });
+    state.profile.mustChangePassword = false;
+  }
+}
+/** Firebase gửi email đặt lại mật khẩu (không báo lỗi nếu email không tồn tại — chống dò tài khoản). */
+export const resetPassword = (email) => sendPasswordResetEmail(auth, lower(email), { url: location.origin + location.pathname });
 export const signOut = () => fbSignOut(auth);
 export const idToken = () => auth.currentUser?.getIdToken();
 

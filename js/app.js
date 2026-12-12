@@ -3,10 +3,11 @@ import { api } from './data/index.js';
 import { DEMO, APP_NAME, SCHOOL_VI, SCHOOL_EN } from './config.js';
 import { state } from './state.js';
 import { t, lang, setLang } from './i18n.js';
-import { html, icon, raw, avatar, toast, showError, esc, roomColor } from './ui.js';
+import { html, icon, raw, avatar, toast, showError, esc, roomColor, openModal } from './ui.js';
 import { ctx, loadCtx, invalidate, feed } from './ctx.js';
 import { studentHome, lecturerHome, subjectsPage, schedulePage, announcementsPage, qaPage } from './views/pages.js';
 import { roomPage } from './views/room.js';
+import { accountPage, passwordForm, bindPasswordForm } from './views/account.js';
 
 const root = document.getElementById('app');
 const school = () => (lang === 'vi' ? SCHOOL_VI : SCHOOL_EN);
@@ -28,10 +29,11 @@ const ROUTES = {
   students: { admin: admin('studentsPage') },
   import: { admin: admin('importPage') },
   settings: { admin: admin('settingsPage') },
+  account: { all: accountPage },
 };
 const NAV = {
-  student: [['home', 'home', 'nav_home'], ['subjects', 'book', 'nav_subjects'], ['schedule', 'calendar', 'nav_schedule'], ['announcements', 'bell', 'nav_announcements'], ['qa', 'message', 'nav_qa']],
-  lecturer: [['home', 'home', 'nav_home'], ['subjects', 'book', 'nav_myClasses'], ['schedule', 'calendar', 'nav_schedule'], ['qa', 'message', 'nav_studentQa'], ['announcements', 'megaphone', 'nav_announcements']],
+  student: [['home', 'home', 'nav_home'], ['subjects', 'book', 'nav_subjects'], ['schedule', 'calendar', 'nav_schedule'], ['announcements', 'bell', 'nav_announcements'], ['qa', 'message', 'nav_qa'], ['account', 'lock', 'nav_account']],
+  lecturer: [['home', 'home', 'nav_home'], ['subjects', 'book', 'nav_myClasses'], ['schedule', 'calendar', 'nav_schedule'], ['qa', 'message', 'nav_studentQa'], ['announcements', 'megaphone', 'nav_announcements'], ['account', 'lock', 'nav_account']],
   admin: [['home', 'grid', 'nav_overview'], ['courses', 'layers', 'nav_courses'], ['rooms', 'book', 'nav_rooms'], ['assign', 'users', 'nav_assign'],
     ['students', 'cap', 'nav_students'], ['lecturers', 'user', 'nav_lecturers'], ['import', 'upload', 'nav_import'], ['settings', 'sliders', 'nav_settings'],
     '-', ['schedule', 'calendar', 'nav_schedule'], ['qa', 'message', 'nav_qa'], ['announcements', 'megaphone', 'nav_announcements']],
@@ -118,9 +120,11 @@ function bindShell() {
     d.className = 'dropdown';
     d.innerHTML = String(html`<div style="padding:8px 10px"><b>${state.profile.name}</b><div class="muted xs">${state.profile.email}</div>
       ${state.profile.studentId ? html`<div class="muted xs">${t('studentId')}: ${state.profile.studentId}</div>` : ''}</div>
+      <button data-x="account">${icon('lock', 16)} ${t('nav_account')}</button>
       <button data-x="out">${icon('logout', 16)} ${t('signOut')}</button>`);
     chip.append(d);
     d.querySelector('[data-x=out]').onclick = () => api.signOut();
+    d.querySelector('[data-x=account]').onclick = () => { location.hash = '#/account'; };
     setTimeout(() => document.addEventListener('click', () => d.remove(), { once: true }));
   };
   // Tìm kiếm toàn cục: môn học, thông báo, tài liệu
@@ -167,17 +171,51 @@ async function renderLogin() {
             <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#fff" d="M44.5 20H24v8.5h11.8C34.7 33.9 30.1 37 24 37c-7.2 0-13-5.8-13-13s5.8-13 13-13c3.1 0 5.9 1.1 8.1 2.9l6.4-6.4C34.6 4.1 29.6 2 24 2 11.8 2 2 11.8 2 24s9.8 22 22 22c11 0 21-8 21-22 0-1.3-.2-2.7-.5-4z"/></svg>
             ${t('loginGoogle')}</button>
           <div class="divider">${t('loginOr')}</div>
-          <form class="row" data-link><input class="input grow" type="email" name="email" required placeholder="${t('loginEmailPh')}"><button class="btn">${t('loginSendLink')}</button></form>
-          <div class="hint" data-msg></div>`}
+          <form class="stack" data-pw novalidate>
+            <input class="input" name="login" autocomplete="username" required placeholder="${t('loginIdPh')}" aria-label="${t('loginIdPh')}">
+            <input class="input" type="password" name="password" autocomplete="current-password" required placeholder="${t('loginPwPh')}" aria-label="${t('loginPwPh')}">
+            <button class="btn" style="width:100%;height:42px">${t('loginSubmit')}</button>
+          </form>
+          <div class="row" style="margin-top:8px"><span class="hint grow" style="margin:0">${t('loginHint')}</span>
+            <a href="#" class="small" data-act="forgot" style="white-space:nowrap">${t('loginForgot')}</a></div>`}
     </div></div></div>`);
   root.querySelector('[data-lang]').onclick = () => { setLang(lang === 'vi' ? 'en' : 'vi'); renderLogin(); };
   root.querySelectorAll('[data-demo]').forEach((b) => b.addEventListener('click', () => api.demoLogin(b.dataset.demo)));
   root.querySelector('[data-act=google]')?.addEventListener('click', () => api.signInGoogle().catch((e) => { if (e.code !== 'auth/popup-closed-by-user') showError(e); }));
-  root.querySelector('[data-link]')?.addEventListener('submit', async (e) => {
+  root.querySelector('[data-pw]')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    try { await api.sendLink(e.target.email.value.trim().toLowerCase()); root.querySelector('[data-msg]').textContent = t('loginLinkSent'); }
-    catch (err) { showError(err); }
+    const f = e.target, btn = f.querySelector('button');
+    if (!f.login.value.trim() || !f.password.value) return toast(t('loginBad'), 'err');
+    btn.disabled = true;
+    try { await api.signInPassword(f.login.value, f.password.value); }
+    catch (err) {
+      if (err.code === 'login/bad') toast(t('loginBad'), 'err');
+      else if (err.code === 'login/throttled' || err.code === 'auth/too-many-requests') toast(t('loginThrottled'), 'err');
+      else showError(err);
+    } finally { btn.disabled = false; }
   });
+  root.querySelector('[data-act=forgot]')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    const id = root.querySelector('[data-pw] [name=login]').value.trim();
+    openModal({
+      title: t('forgotTitle'), iconName: 'lock', submitLabel: t('forgotSend'),
+      body: html`<p class="muted" style="margin-top:0">${t('forgotSub')}</p><label class="field"><span>Email</span><input class="input" type="email" name="email" required value="${id.includes('@') ? id : ''}"></label>`,
+      onSubmit: async (f) => { await api.resetPassword(f.email.value.trim()); toast(t('forgotSent')); },
+    });
+  });
+}
+
+/** Lần đầu đăng nhập bằng mật khẩu do hệ thống cấp → bắt đổi mật khẩu trước khi vào ứng dụng. */
+function renderForceChange() {
+  root.innerHTML = String(html`<div class="login-box" style="min-height:100vh"><div class="card" style="max-width:420px;width:100%">
+    <div class="row" style="margin-bottom:6px"><h2 class="grow" style="font-size:21px">${t('forceTitle')}</h2>${langSwitch()}</div>
+    <p class="muted" style="margin-top:0">${t('forceSub')}</p>
+    <p class="small"><b>${state.profile.name || ''}</b> · ${state.profile.email}</p>
+    ${passwordForm()}
+    <button class="btn" style="width:100%;margin-top:10px" data-act="out">${icon('logout', 16)} ${t('signOut')}</button></div></div>`);
+  root.querySelector('[data-lang]').onclick = () => { setLang(lang === 'vi' ? 'en' : 'vi'); renderForceChange(); };
+  root.querySelector('[data-act=out]').onclick = () => api.signOut();
+  bindPasswordForm(root, () => { if (!location.hash || location.hash === '#/') location.hash = '#/home'; renderShell(); });
 }
 
 function renderNoAccess(email) {
@@ -199,6 +237,7 @@ api.initAuth(async (user) => {
     const profile = await api.getUser(user.email);
     if (!profile || !profile.role) return renderNoAccess(user.email);
     state.profile = { ...profile, email: user.email };
+    if (profile.mustChangePassword && user.signInProvider === 'password') return renderForceChange();
     if (!location.hash || location.hash === '#/') location.hash = '#/home';
     await renderShell();
   } catch (e) {
