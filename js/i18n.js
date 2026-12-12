@@ -254,6 +254,9 @@ const DICT = { vi: VI, en: EN };
 
 export let lang = localStorage.getItem('lang') || 'vi';
 export function setLang(l) { lang = l; localStorage.setItem('lang', l); document.documentElement.lang = l; }
+/** Đổi ngôn ngữ cho màn hình hiện tại mà không lưu lựa chọn (trang đăng nhập luôn mở bằng tiếng Anh). */
+export function useLang(l) { lang = l; document.documentElement.lang = l; }
+export const savedLang = () => localStorage.getItem('lang') || 'vi';
 document.documentElement.lang = lang;
 
 export function t(key, vars) {

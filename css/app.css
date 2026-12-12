@@ -323,26 +323,26 @@ a.card.stat:hover { border-color: var(--primary-100); }
 .spinner { width: 28px; height: 28px; border: 3px solid var(--line); border-top-color: var(--primary); border-radius: 50%; animation: spin .8s linear infinite; margin: 60px auto; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* Đăng nhập — theo trang đăng nhập l2practice.github.io/exams: nền mint, logo trường, minh hoạ, thẻ kính mờ */
+/* Đăng nhập — bố cục theo trang l2practice.github.io/exams (logo trường, minh hoạ, thẻ kính mờ), màu theo theme ứng dụng (slate + cam) */
 .auth {
-  --a-nv: #143f3a; --a-p: #168f89; --a-p-hv: #0d716d; --a-ink: #19342f; --a-ink-3: #788d88; --a-line: #cfe2e0; --a-ring: rgba(22, 143, 137, .22);
+  --a-nv: #2c4462; --a-p: var(--primary); --a-p-hv: var(--primary-600); --a-ink: var(--text); --a-ink-3: var(--muted); --a-line: #d6dfea; --a-ring: rgba(242, 106, 53, .22);
   position: relative; isolation: isolate; min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); overflow: hidden; color: var(--a-nv); font-size: 15px;
-  background: radial-gradient(ellipse at 20% 27%, rgba(255, 255, 255, .82), transparent 43%), radial-gradient(ellipse at 82% 68%, rgba(94, 198, 190, .30), transparent 46%), linear-gradient(135deg, #d7f0ed 0%, #eaf7f6 46%, #d7f1ef 100%);
+  background: radial-gradient(ellipse at 20% 27%, rgba(255, 255, 255, .82), transparent 43%), radial-gradient(ellipse at 82% 68%, rgba(75, 102, 136, .20), transparent 46%), linear-gradient(135deg, #e1e9f3 0%, #f3f6fb 46%, #e3eaf4 100%);
 }
-.auth::before { content: ''; position: absolute; z-index: -1; pointer-events: none; left: -2%; right: -2%; bottom: -1px; height: 18%; background: linear-gradient(180deg, rgba(133, 216, 208, .25), rgba(89, 191, 184, .43)); clip-path: polygon(0 40%, 14% 56%, 28% 78%, 43% 84%, 57% 62%, 70% 52%, 84% 69%, 100% 40%, 100% 100%, 0 100%); }
+.auth::before { content: ''; position: absolute; z-index: -1; pointer-events: none; left: -2%; right: -2%; bottom: -1px; height: 18%; background: linear-gradient(180deg, rgba(75, 102, 136, .12), rgba(58, 83, 114, .26)); clip-path: polygon(0 40%, 14% 56%, 28% 78%, 43% 84%, 57% 62%, 70% 52%, 84% 69%, 100% 40%, 100% 100%, 0 100%); }
 .auth-hero { padding: 40px 44px 24px; display: flex; flex-direction: column; min-width: 0; }
 .hero-top { display: flex; align-items: center; gap: 14px; margin-bottom: clamp(40px, 7vh, 72px); }
-.hero-logo { width: 58px; height: 58px; border-radius: 50%; background: #fff; box-shadow: 0 4px 14px rgba(20, 63, 58, .12); }
+.hero-logo { width: 58px; height: 58px; border-radius: 50%; background: #fff; box-shadow: 0 4px 14px rgba(29, 41, 57, .12); }
 .hero-org { display: flex; flex-direction: column; line-height: 1.35; font-size: 13.5px; }
 .hero-org b { letter-spacing: .02em; }
 .hero-title { font-size: clamp(40px, 3.6vw, 58px); line-height: 1.06; font-weight: 750; letter-spacing: -.04em; text-wrap: balance; }
-.hero-accent { background: linear-gradient(100deg, #0c6d67, #138f89 58%, #287c89); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.hero-rule { width: 92px; height: 5px; border-radius: 99px; background: linear-gradient(90deg, #168f89, #47b9ac); margin: 24px 0 22px; box-shadow: 0 3px 9px rgba(22, 143, 137, .16); }
-.hero-foot { margin: 0; font-size: 15px; line-height: 1.65; max-width: 500px; color: #426b63; }
+.hero-accent { background: linear-gradient(100deg, #f26a35, #e0571f 60%, #c9461a); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.hero-rule { width: 92px; height: 5px; border-radius: 99px; background: linear-gradient(90deg, #f26a35, #f7a072); margin: 24px 0 22px; box-shadow: 0 3px 9px rgba(242, 106, 53, .22); }
+.hero-foot { margin: 0; font-size: 15px; line-height: 1.65; max-width: 500px; color: #52647d; }
 .auth-art { width: min(90%, 600px); align-self: center; margin: auto auto 0; padding-top: 16px; }
 .auth-art img { display: block; width: 100%; height: auto; }
 .auth-side { display: flex; align-items: flex-start; justify-content: center; min-width: 0; padding: clamp(40px, 11vh, 104px) clamp(24px, 5vw, 72px) 40px; }
-.auth-card { width: 100%; max-width: 520px; padding: 40px; background: rgba(255, 255, 255, .78); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); border: 1px solid rgba(255, 255, 255, .92); border-radius: 28px; box-shadow: 0 22px 60px rgba(36, 83, 75, .12); color: var(--a-ink); }
+.auth-card { width: 100%; max-width: 520px; padding: 40px; background: rgba(255, 255, 255, .78); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); border: 1px solid rgba(255, 255, 255, .92); border-radius: 28px; box-shadow: 0 22px 60px rgba(29, 41, 57, .10); color: var(--a-ink); }
 .auth-card h1 { font-size: 30px; font-weight: 750; color: var(--a-nv); }
 .auth-card .lang-switch .on { color: var(--a-nv); }
 .auth-sub { margin: 6px 0 20px; color: var(--a-ink-3); line-height: 1.55; }
@@ -358,18 +358,18 @@ a.card.stat:hover { border-color: var(--primary-100); }
 .auth-row a { color: var(--a-p); font-weight: 600; font-size: 14px; }
 .auth-row a:hover { text-decoration: underline; }
 .auth-submit, .auth-google { width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px; border-radius: 15px; font-weight: 600; font-size: 15.5px; cursor: pointer; transition: background .18s, box-shadow .18s, transform .12s; }
-.auth-submit { height: 56px; margin-top: 12px; border: 0; color: #fff; background: linear-gradient(110deg, #168f89, #087e78); box-shadow: 0 9px 20px rgba(22, 143, 137, .16); }
-.auth-submit:hover { background: linear-gradient(110deg, #0d7b76, #075f5b); box-shadow: 0 12px 25px rgba(22, 143, 137, .22); }
+.auth-submit { height: 56px; margin-top: 12px; border: 0; color: #fff; background: linear-gradient(110deg, #f26a35, #e0571f); box-shadow: 0 9px 20px rgba(242, 106, 53, .22); }
+.auth-submit:hover { background: linear-gradient(110deg, #e0571f, #c9461a); box-shadow: 0 12px 25px rgba(242, 106, 53, .30); }
 .auth-submit:disabled { opacity: .6; cursor: wait; }
 .auth-google { height: 52px; border: 1.5px solid var(--a-line); background: #fff; color: var(--a-ink); }
-.auth-google:hover { background: #f3f8f7; border-color: #b8d6d2; }
+.auth-google:hover { background: var(--bg); border-color: #c3cfde; }
 .auth-submit:active, .auth-google:active { transform: translateY(1px); }
 .auth-submit:focus-visible, .auth-google:focus-visible, .auth-eye:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--a-ring); }
 .auth-or { display: flex; align-items: center; gap: 12px; margin: 18px 0; color: var(--a-ink-3); font-size: 13px; }
 .auth-or::before, .auth-or::after { content: ''; flex: 1; height: 1px; background: var(--a-line); }
-.auth-notes { margin: 18px 0 0; padding: 14px 18px 14px 34px; border-radius: 16px; background: rgba(221, 243, 239, .8); color: #47645e; font-size: 13px; line-height: 1.65; }
+.auth-notes { margin: 18px 0 0; padding: 14px 18px 14px 34px; border-radius: 16px; background: rgba(233, 239, 247, .9); color: #475467; font-size: 13px; line-height: 1.65; }
 .auth .role-pick button { border-color: var(--a-line); }
-.auth .role-pick button:hover { border-color: var(--a-p); background: #ecf8f6; }
+.auth .role-pick button:hover { border-color: var(--a-p); background: var(--primary-50); }
 /* Màn hình phụ (đổi mật khẩu lần đầu, không có quyền) dùng cùng nền */
 .auth-solo { grid-template-columns: 1fr; place-items: center; padding: 24px 16px; }
 .auth-solo .auth-card { max-width: 440px; padding: 32px; }
@@ -402,7 +402,7 @@ a.card.stat:hover { border-color: var(--primary-100); }
   .auth { grid-template-columns: 1fr; }
   .auth-hero { display: none; }
   .auth-mobile-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
-  .auth-mobile-brand img { width: 44px; height: 44px; border-radius: 50%; background: #fff; box-shadow: 0 3px 10px rgba(20, 63, 58, .12); }
+  .auth-mobile-brand img { width: 44px; height: 44px; border-radius: 50%; background: #fff; box-shadow: 0 3px 10px rgba(29, 41, 57, .12); }
   .auth-mobile-brand span { display: flex; flex-direction: column; line-height: 1.3; }
   .auth-mobile-brand b { font-size: 16px; color: var(--a-nv); }
   .auth-mobile-brand small { color: var(--a-ink-3); font-size: 12.5px; }
