@@ -35,7 +35,7 @@ const ROUTES = {
   account: { all: accountPage },
 };
 const NAV = {
-  student: [['home', 'home', 'nav_home'], ['subjects', 'book', 'nav_subjects'], ['schedule', 'calendar', 'nav_schedule'], ['announcements', 'bell', 'nav_announcements'], ['qa', 'message', 'nav_qa'], ['account', 'lock', 'nav_account']],
+  student: [['home', 'home', 'nav_home'], ['subjects', 'book', 'nav_subjects'], ['schedule', 'calendar', 'nav_schedule'], ['announcements', 'bell', 'nav_announcements'], ['qa', 'message', 'nav_qa'], ['inbox', 'inbox', 'nav_inbox'], ['account', 'lock', 'nav_account']],
   lecturer: [['home', 'home', 'nav_home'], ['subjects', 'book', 'nav_myClasses'], ['schedule', 'calendar', 'nav_schedule'], ['qa', 'message', 'nav_studentQa'], ['inbox', 'inbox', 'nav_inbox'], ['announcements', 'megaphone', 'nav_announcements'], ['account', 'lock', 'nav_account']],
   admin: [['home', 'grid', 'nav_overview'], ['courses', 'layers', 'nav_courses'], ['rooms', 'book', 'nav_rooms'], ['assign', 'users', 'nav_assign'],
     ['students', 'cap', 'nav_students'], ['lecturers', 'user', 'nav_lecturers'], ['import', 'upload', 'nav_import'], ['settings', 'sliders', 'nav_settings'],
@@ -87,6 +87,7 @@ async function renderShell() {
   root.innerHTML = String(html`<div class="shell">
     <aside class="sidebar" aria-label="${t('menu')}">
       <a class="brand" href="#/home"><span class="brand-logo"><img src="assets/img/dnu-logo.png" alt="${school()}" width="42" height="42"></span><span class="brand-name">${APP_NAME.split(' ').map((w) => html`<b>${w}</b>`)}</span></a>
+      <button class="icon-btn nav-close" data-act="close-nav" aria-label="${t('closeMenu')}" title="${t('closeMenu')}">${icon('x', 20)}</button>
       <div class="nav-group">${t(p.role === 'admin' ? 'navGroupAdmin' : p.role === 'lecturer' ? 'navGroupTeach' : 'navGroupStudy')}</div>
       <nav class="nav">${items.map((it) => it === '-' ? html`<div class="nav-group">${t('navGroupTeach')}</div>` : html`
         <a href="#/${it[0]}" data-key="${it[0]}">${icon(it[1], 18)}<span>${t(it[2])}</span>${it[0] === 'qa' && pending ? html`<span class="badge">${pending}</span>` : ''}${it[0] === 'inbox' && inboxOpen ? html`<span class="badge">${inboxOpen}</span>` : ''}</a>`)}</nav>
@@ -111,6 +112,8 @@ async function renderShell() {
 function bindShell() {
   const shell = root.querySelector('.shell');
   root.querySelector('[data-act=menu]').onclick = () => shell.classList.toggle('nav-open');
+  root.querySelector('[data-act=close-nav]').onclick = () => shell.classList.remove('nav-open');
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') shell.classList.remove('nav-open'); });
   shell.addEventListener('click', (e) => { if (e.target === shell) shell.classList.remove('nav-open'); });
   root.querySelector('[data-lang]').onclick = () => { setLang(lang === 'vi' ? 'en' : 'vi'); renderShell(); };
   root.querySelector('[data-act=switch]')?.addEventListener('click', () => api.signOut());

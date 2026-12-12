@@ -64,7 +64,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .search-results { position: absolute; top: 44px; left: 0; right: 0; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); max-height: 380px; overflow: auto; padding: 6px; }
 .search-results a { display: flex; gap: 10px; padding: 8px 10px; border-radius: 8px; align-items: center; }
 .search-results a:hover, .search-results a:focus { background: var(--bg); outline: none; }
-.icon-btn.menu-btn { display: none; }
+.icon-btn.menu-btn, .icon-btn.nav-close { display: none; }
 .user-chip { display: flex; align-items: center; gap: 10px; padding: 4px 6px 4px 4px; border-radius: 99px; cursor: pointer; border: 0; background: none; position: relative; text-align: left; }
 .user-chip:hover { background: var(--bg); }
 .user-chip b { display: block; font-size: 13px; line-height: 1.2; }
@@ -397,6 +397,8 @@ a.card.stat:hover { border-color: var(--primary-100); }
   .shell.nav-open .sidebar { transform: none; box-shadow: 0 0 40px rgba(0, 0, 0, .25); }
   .shell.nav-open::before { content: ''; position: fixed; inset: 0; background: rgba(16, 24, 40, .4); z-index: 25; }
   .icon-btn.menu-btn { display: inline-grid; }
+  .icon-btn.nav-close { display: inline-grid; position: absolute; top: 14px; right: 12px; color: var(--side-text, #fff); background: rgba(255, 255, 255, .12); }
+  .icon-btn.nav-close:hover { background: rgba(255, 255, 255, .22); }
   .topbar { padding: 0 14px; gap: 8px; }
   .content { padding: 18px 14px 32px; }
   .g-3, .g-2, .g-side, .qa { grid-template-columns: 1fr; }
@@ -459,3 +461,6 @@ a.card.stat:hover { border-color: var(--primary-100); }
 .share-pick { max-height: 220px; overflow: auto; margin: 8px 0 10px; border-top: 1px solid var(--line, #e5eaf1); }
 .share-pick .check { border-bottom: 1px solid var(--line, #e5eaf1); padding: 8px 2px; align-items: flex-start; }
 .share-pick .check input { margin-top: 2px; flex: none; }
+.empty.no-subjects { padding: 26px 18px; text-align: center; }
+.empty.no-subjects b { color: var(--text); font-size: 15px; }
+.empty.no-subjects span { max-width: 460px; line-height: 1.5; }
