@@ -31,7 +31,7 @@ const VI = {
   nav_students: 'Quản lý sinh viên', nav_lecturers: 'Quản lý giảng viên', nav_import: 'Nhập dữ liệu', nav_settings: 'Cài đặt hệ thống',
   navGroupStudy: 'Học tập', navGroupTeach: 'Giảng dạy', navGroupAdmin: 'Quản trị hệ thống',
   // dashboard SV
-  welcome: 'Chào mừng, {name}!', welcomeSub: 'Cùng tiếp tục hành trình trở thành giáo viên tiếng Anh chuyên nghiệp.',
+  welcome: 'Chào mừng, {name}!',
   mySubjects: 'Môn học của bạn', upcoming: 'Lịch học sắp tới', newAnnouncements: 'Thông báo mới',
   newMaterials: 'Tài liệu mới', answeredQuestions: 'Câu hỏi đã được trả lời', noUpcoming: 'Không có buổi học sắp tới',
   viewSchedule: 'Xem lịch học', course: 'Khóa', courseLabel: 'Khóa học', format: 'Hình thức', duration: 'Thời lượng',
@@ -133,7 +133,7 @@ const EN = {
   nav_overview: 'Overview', nav_courses: 'Courses', nav_rooms: 'Subjects', nav_assign: 'Teaching assignments',
   nav_students: 'Students', nav_lecturers: 'Lecturers', nav_import: 'Import data', nav_settings: 'Settings',
   navGroupStudy: 'Learning', navGroupTeach: 'Teaching', navGroupAdmin: 'Administration',
-  welcome: 'Welcome, {name}!', welcomeSub: 'Keep going on your path to becoming a professional English teacher.',
+  welcome: 'Welcome, {name}!',
   mySubjects: 'Your subjects', upcoming: 'Upcoming classes', newAnnouncements: 'Latest announcements',
   newMaterials: 'New materials', answeredQuestions: 'Answered questions', noUpcoming: 'No upcoming classes',
   viewSchedule: 'View schedule', course: 'Cohort', courseLabel: 'Course', format: 'Format', duration: 'Duration',
