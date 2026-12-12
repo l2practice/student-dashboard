@@ -204,3 +204,22 @@ function seed() {
 }
 
 let db = load();
+
+// ---------------- Câu hỏi chung gửi Ban quản lý (admin) ----------------
+const inbox = () => (db.inbox ||= {});
+const inboxReplies = (id) => ((db.inboxReplies ||= {})[id] ||= {});
+export const listInbox = ({ mine } = {}) => wait(Object.entries(inbox()).map(([id, x]) => ({ id, ...x }))
+  .filter((x) => !mine || x.authorEmail === state.profile.email));
+export async function addInbox({ title, body }) {
+  const p = state.profile, id = uid();
+  inbox()[id] = { title, body, authorEmail: p.email, authorName: p.name, studentId: p.studentId || '', status: 'open', replyCount: 0, lastReplyAt: null, createdAt: Date.now() };
+  persist(); return id;
+}
+export const listInboxReplies = (id) => wait(Object.entries(inboxReplies(id)).map(([rid, x]) => ({ id: rid, ...x })));
+export async function addInboxReply(id, body, { asStaff }) {
+  const p = state.profile;
+  inboxReplies(id)[uid()] = { body, authorEmail: p.email, authorName: p.name, authorRole: p.role, createdAt: Date.now() };
+  Object.assign(inbox()[id], { status: asStaff ? 'answered' : 'open', replyCount: (inbox()[id].replyCount || 0) + 1, lastReplyAt: Date.now() });
+  persist();
+}
+export async function deleteInbox(id) { delete inbox()[id]; delete (db.inboxReplies || {})[id]; persist(); }

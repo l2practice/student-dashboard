@@ -1,7 +1,8 @@
 /**
  * DNU Learn – Backend Google Apps Script
  * ----------------------------------------------------------------------------
- * 1) Gửi email: có câu hỏi mới (→ GV phụ trách) / có câu trả lời (→ SV hỏi).
+ * 1) Gửi email: có câu hỏi mới (→ GV phụ trách) / có câu trả lời (→ SV hỏi);
+ *    câu hỏi chung (→ admin, hoặc ADMIN_EMAILS nếu đặt) / admin trả lời (→ SV hỏi).
  * 2) Tải tài liệu lên Google Drive (GV phụ trách hoặc admin).
  * 3) Sao lưu toàn bộ Firestore sang Google Sheet này (thủ công + hằng ngày).
  * 4) Nhập tài khoản GV/SV từ tab GiangVien/SinhVien của Sheet này lên Firestore (menu DNU Learn).
@@ -14,6 +15,7 @@
  *   FIREBASE_API_KEY  – apiKey trong cấu hình web Firebase (bắt buộc)
  *   APP_URL           – địa chỉ web app, vd https://l2practice.github.io/student-dashboard/
  *   DRIVE_FOLDER_ID   – (tùy chọn) thư mục Drive chứa tài liệu; để trống sẽ tự tạo
+ *   ADMIN_EMAILS      – (tùy chọn) email nhận câu hỏi chung, phân cách bằng dấu phẩy; để trống = mọi admin
  * Xem docs/SETUP.md để biết các bước triển khai.
  */
 const PROJECT_ID = 'student-dashboard-21394';
@@ -37,6 +39,8 @@ function doPost(e) {
     switch (req.action) {
       case 'notifyQuestion': out = notifyQuestion_(email, user, req); break;
       case 'notifyReply': out = notifyReply_(email, user, req); break;
+      case 'notifyInbox': out = notifyInbox_(email, user, req); break;
+      case 'notifyInboxReply': out = notifyInboxReply_(email, user, req); break;
       case 'upload': out = upload_(email, user, req); break;
       case 'backup':
         if (user.role !== 'admin') throw new Error('Chỉ GV admin được sao lưu');
@@ -118,6 +122,54 @@ function notifyReply_(email, user, req) {
   } else throw new Error('Không có quyền');
   fsPatch_(qPath, { notifiedReplies: count });
   return { sent: to.length };
+}
+
+// ---- Câu hỏi chung (inbox/{id}) gửi Ban quản lý ----
+/** Email các tài khoản admin; có thể đặt Script Property ADMIN_EMAILS (phân cách bằng dấu phẩy) để chỉ định người nhận. */
+function adminEmails_() {
+  const fixed = prop_('ADMIN_EMAILS').split(/[,;\s]+/).filter(Boolean);
+  if (fixed.length) return fixed;
+  const q = { from: [{ collectionId: 'users' }], where: { fieldFilter: { field: { fieldPath: 'role' }, op: 'EQUAL', value: { stringValue: 'admin' } } } };
+  const res = fsFetch_(FS_URL + ':runQuery', { method: 'post', payload: JSON.stringify({ structuredQuery: q }) }) || [];
+  return res.filter((r) => r.document).map((r) => r.document.name.split('/').pop());
+}
+const inboxLink_ = (id) => appUrl_() + '#/inbox/' + encodeURIComponent(id);
+
+function notifyInbox_(email, user, req) {
+  const path = 'inbox/' + req.inboxId;
+  const q = req.inboxId && fsGet_(path);
+  if (!q) throw new Error('Không tìm thấy câu hỏi');
+  if (q.authorEmail !== email) throw new Error('Không có quyền');
+  if (q.notifiedAt) return { skipped: 'already' };
+  const to = adminEmails_();
+  if (to.length) sendMail_(to, '[DNU Learn] Câu hỏi chung: ' + q.title,
+    'Sinh viên vừa gửi câu hỏi chung cho Ban quản lý.',
+    q.authorName + (q.studentId ? ' (' + q.studentId + ')' : '') + ' hỏi:', q.title, q.body, inboxLink_(req.inboxId), 'Mở câu hỏi và trả lời');
+  fsPatch_(path, { notifiedAt: new Date() });
+  return { sent: to.length };
+}
+
+function notifyInboxReply_(email, user, req) {
+  const path = 'inbox/' + req.inboxId;
+  const q = req.inboxId && fsGet_(path);
+  if (!q) throw new Error('Không tìm thấy câu hỏi');
+  const count = Number(q.replyCount || 0);
+  if (Number(q.notifiedReplies || 0) >= count) return { skipped: 'already' };
+  const replies = fsList_(path + '/replies').sort((a, b) => toMs_(a.createdAt) - toMs_(b.createdAt));
+  const last = replies[replies.length - 1];
+  if (!last || last.authorEmail !== email) throw new Error('Không có quyền');
+  let to;
+  if (user.role === 'admin') {
+    to = [q.authorEmail];
+    sendMail_(to, '[DNU Learn] Ban quản lý đã trả lời: ' + q.title, 'Câu hỏi chung của bạn đã có phản hồi.',
+      last.authorName + ' trả lời:', q.title, last.body, inboxLink_(req.inboxId), 'Xem câu trả lời');
+  } else if (email === q.authorEmail) {
+    to = adminEmails_();
+    if (to.length) sendMail_(to, '[DNU Learn] Sinh viên hỏi thêm: ' + q.title, 'Sinh viên vừa hỏi thêm trong câu hỏi chung.',
+      last.authorName + ' viết:', q.title, last.body, inboxLink_(req.inboxId), 'Mở câu hỏi');
+  } else throw new Error('Không có quyền');
+  fsPatch_(path, { notifiedReplies: count });
+  return { sent: (to || []).length };
 }
 
 function link_(roomId, qid) { return appUrl_() + '#/room/' + encodeURIComponent(roomId) + '/qa/' + encodeURIComponent(qid); }
