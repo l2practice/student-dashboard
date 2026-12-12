@@ -164,7 +164,7 @@ export async function exportAttendance({ room, course, students, session, date, 
   line(labels.title, { bold: true, size: 14, align: 'center' });
   line(`${room.subjectName}${room.subjectCode ? ` (${room.subjectCode})` : ''} — ${course?.name || room.courseCode || ''}`, { align: 'center' });
   const d = session?.date || date;
-  line([d ? `${labels.date}: ${fmtD(d)}` : `${labels.date}: ……/……/………`, session ? `${session.start} – ${session.end}` : '', session?.location || ''].filter(Boolean).join('    '), { align: 'center' });
+  line([d ? `${labels.date}: ${fmtD(d)}` : `${labels.date}: ……/……/………`, session ? `${session.start} – ${session.end}` : '', [session?.campus, session?.location].filter(Boolean).join(' – ')].filter(Boolean).join('    '), { align: 'center' });
   line(`${labels.lecturer}: ${(room.lecturers || []).map((l) => l.name).join(', ')}    ${labels.total}: ${students.length}`, { align: 'center' });
   ws.addRow([]);
   const hr = ws.addRow(header);

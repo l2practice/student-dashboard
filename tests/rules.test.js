@@ -125,3 +125,41 @@ test('admin quản lý toàn bộ', async () => {
   await assertSucceeds(setDoc(doc(db, `courses/k18/students/new@sv.dnu.edu.vn`), { name: 'New' }));
   await assertSucceeds(deleteDoc(doc(db, 'rooms/r16/questions/q1')));
 });
+
+test('GV thêm/gỡ SV trong môn mình dạy (danh sách riêng của môn)', async () => {
+  const lec = as(LEC), NEW = 'moi@gmail.com';
+  // Gỡ SV của khóa khỏi môn r16 → SV mất quyền xem nội dung môn, môn khác của khóa vẫn xem được
+  await assertSucceeds(updateDoc(doc(lec, 'rooms/r16'), { removedStudentEmails: [SV] }));
+  await assertFails(getDocs(collection(as(SV), 'rooms/r16/announcements')));
+  await assertSucceeds(getDocs(collection(as(SV2), 'rooms/r16/announcements')));
+  // Thêm SV của khóa khác (SVX, khóa k17) vào r16
+  await assertSucceeds(setDoc(doc(lec, `rooms/r16/roster/${SVX}`), { email: SVX, name: 'SVX', studentId: '9', className: '', addedBy: LEC }));
+  await assertSucceeds(updateDoc(doc(lec, 'rooms/r16'), { extraStudentEmails: [SVX] }));
+  await assertSucceeds(getDocs(query(collection(as(SVX), 'rooms'), where('extraStudentEmails', 'array-contains', SVX))));
+  await assertSucceeds(getDocs(collection(as(SVX), 'rooms/r16/announcements')));
+  await assertSucceeds(addDoc(collection(as(SVX), 'rooms/r16/questions'), { title: 'Q', body: 'B', authorEmail: SVX, status: 'open' }));
+  await assertFails(getDocs(collection(as(SVX), 'rooms/r16/roster')));
+  // Tạo hồ sơ SV mới: chỉ vai trò student, không gán khóa, không ghi đè hồ sơ có sẵn
+  await assertSucceeds(setDoc(doc(lec, `users/${NEW}`), { email: NEW, name: 'Mới', studentId: '1', className: '', role: 'student', courseIds: [], createdBy: LEC }));
+  await assertFails(setDoc(doc(lec, 'users/x@gmail.com'), { email: 'x@gmail.com', name: 'X', role: 'lecturer', courseIds: [], createdBy: LEC }));
+  await assertFails(setDoc(doc(lec, 'users/y@gmail.com'), { email: 'y@gmail.com', name: 'Y', role: 'student', courseIds: ['k16'], createdBy: LEC }));
+  await assertFails(setDoc(doc(lec, 'users/z@gmail.com'), { email: 'z@gmail.com', name: 'Z', role: 'admin', courseIds: [], createdBy: LEC }));
+  await assertFails(setDoc(doc(lec, `users/${SV2}`), { email: SV2, name: 'X', studentId: '1', className: '', role: 'student', courseIds: [], createdBy: LEC }));
+  await assertFails(updateDoc(doc(lec, `users/${SV2}`), { role: 'admin' }));
+  // SV không tự tạo hồ sơ / không tự thêm mình vào môn
+  await assertFails(setDoc(doc(as('ai@gmail.com'), 'users/ai@gmail.com'), { email: 'ai@gmail.com', name: 'A', studentId: '1', className: '', role: 'student', courseIds: [], createdBy: 'ai@gmail.com' }));
+  await assertFails(updateDoc(doc(as(SV2), 'rooms/r16'), { extraStudentEmails: [SV2, SVX] }));
+  // GV không sửa môn của người khác, không đổi GV phụ trách
+  await assertFails(updateDoc(doc(lec, 'rooms/r16b'), { removedStudentEmails: [SV] }));
+  await assertFails(setDoc(doc(lec, `rooms/r16b/roster/${SVX}`), { email: SVX, name: 'SVX' }));
+  await assertFails(updateDoc(doc(lec, 'rooms/r16'), { lecturerEmails: [LEC, LEC2] }));
+  // Khóa đã kết thúc (chỉ xem): GV không đổi danh sách
+  await assertFails(updateDoc(doc(lec, 'rooms/r15'), { removedStudentEmails: [SV] }));
+});
+
+test('GV lưu lịch học theo tuần và tạo nhiều buổi', async () => {
+  const lec = as(LEC);
+  await assertSucceeds(updateDoc(doc(lec, 'rooms/r16'), { weeklySlots: [{ dow: 0, start: '18:00', end: '21:00', campus: 'CS1', room: 'P.201' }], startDate: '2027-01-04', weeks: 8 }));
+  await assertSucceeds(addDoc(collection(lec, 'rooms/r16/sessions'), { date: '2027-01-04', start: '18:00', end: '21:00', campus: 'CS1', location: 'P.201', authorEmail: LEC }));
+  await assertFails(updateDoc(doc(as(LEC2), 'rooms/r16'), { weeks: 2 }));
+});

@@ -12,8 +12,15 @@ export async function loadCtx(force = false) {
     api.listCourses(),
     p.role === 'admin' ? api.listRooms()
       : p.role === 'lecturer' ? api.listRooms({ lecturer: p.email })
-      : api.listRooms({ courseIds: p.courseIds || [] }),
+      : api.listRooms({ student: p.email, courseIds: p.courseIds || [] }),
   ]);
+  // SV được GV thêm riêng vào môn của khóa khác không đọc được hồ sơ khóa đó → dùng thông tin tối thiểu từ môn.
+  const known = new Set(courses.map((c) => c.id));
+  for (const r of rooms) {
+    if (known.has(r.courseId)) continue;
+    known.add(r.courseId);
+    courses.push({ id: r.courseId, code: r.courseCode, name: r.courseCode || '', status: 'active', partial: true });
+  }
   ctx.courses = courses.sort((a, b) => String(b.startDate).localeCompare(String(a.startDate)));
   ctx.courseById = Object.fromEntries(courses.map((c) => [c.id, c]));
   ctx.rooms = rooms.sort((a, b) => (a.subjectName || '').localeCompare(b.subjectName || '', 'vi'));

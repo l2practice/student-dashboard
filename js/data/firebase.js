@@ -18,7 +18,7 @@ if (USE_EMULATOR) {
   window.__emuSignIn = (email, password) => signInWithEmailAndPassword(auth, email, password);
 }
 
-const TS_FIELDS = ['createdAt', 'updatedAt', 'lastReplyAt', 'importedAt'];
+const TS_FIELDS = ['createdAt', 'updatedAt', 'lastReplyAt', 'importedAt', 'addedAt'];
 function conv(snap) {
   if (!snap.exists()) return null;
   const d = { id: snap.id, ...snap.data() };
@@ -105,6 +105,17 @@ export async function listRooms(opts = {}) {
   const c = collection(db, 'rooms');
   if (opts.courseId) return all(query(c, where('courseId', '==', opts.courseId)));
   if (opts.lecturer) return all(query(c, where('lecturerEmails', 'array-contains', lower(opts.lecturer))));
+  if (opts.student) {
+    // SV thấy môn qua khóa của mình (trừ môn GV đã gỡ SV ra) + môn GV thêm riêng SV vào.
+    const me = lower(opts.student);
+    const [byCourse, extra] = await Promise.all([
+      Promise.all((opts.courseIds || []).map((id) => all(query(c, where('courseId', '==', id))))).then((a) => a.flat()),
+      all(query(c, where('extraStudentEmails', 'array-contains', me))),
+    ]);
+    const seen = new Set();
+    return [...byCourse, ...extra].filter((r) => !seen.has(r.id) && seen.add(r.id)
+      && ((r.extraStudentEmails || []).includes(me) || !(r.removedStudentEmails || []).includes(me)));
+  }
   if (opts.courseIds) return (await Promise.all(opts.courseIds.map((id) => all(query(c, where('courseId', '==', id)))))).flat();
   return all(c);
 }
@@ -133,6 +144,41 @@ async function syncCourseLecturers(courseId) {
 /** GV cập nhật phần giới thiệu môn (rules chỉ cho phép các trường này). */
 export const updateRoomInfo = (id, data) => updateDoc(doc(db, 'rooms', id), data);
 
+// ---------------- Danh sách SV riêng của môn ----------------
+/** SV được GV thêm riêng vào môn (rooms/{id}/roster). */
+export const listRoomRoster = (roomId) => all(collection(db, 'rooms', roomId, 'roster'));
+/**
+ * Thêm SV vào môn. Nếu SV đã thuộc khóa nhưng từng bị gỡ → chỉ gỡ khỏi removedStudentEmails.
+ * Nếu email chưa có hồ sơ → tạo hồ sơ sinh viên (rules chỉ cho GV tạo mới, không ghi đè).
+ */
+export async function addRoomStudent(room, s, { inCourse }) {
+  const email = lower(s.email);
+  if (inCourse) { await updateDoc(doc(db, 'rooms', room.id), { removedStudentEmails: arrayRemove(email) }); return; }
+  const p = state.profile;
+  const base = { email, name: s.name, studentId: s.studentId, className: s.className || '' };
+  if (p.role === 'lecturer') {
+    // Hồ sơ đã tồn tại → rules từ chối (đó là "update"); bỏ qua, SV vẫn vào được môn qua extraStudentEmails.
+    await setDoc(doc(db, 'users', email), { ...base, role: 'student', courseIds: [], createdBy: p.email, updatedAt: serverTimestamp() })
+      .catch((e) => { if (e.code !== 'permission-denied') throw e; });
+  } else if (!(await getUser(email))) {
+    await setDoc(doc(db, 'users', email), { ...base, role: 'student', courseIds: [], createdBy: p.email, updatedAt: serverTimestamp() });
+  }
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'rooms', room.id, 'roster', email), { ...base, addedBy: p.email, addedAt: serverTimestamp() });
+  batch.update(doc(db, 'rooms', room.id), { extraStudentEmails: arrayUnion(email), removedStudentEmails: arrayRemove(email) });
+  await batch.commit();
+}
+/** Gỡ SV khỏi môn: SV thêm riêng → xóa hẳn; SV của khóa → đánh dấu đã gỡ (khôi phục được). */
+export async function removeRoomStudent(room, email, { extra }) {
+  email = lower(email);
+  const batch = writeBatch(db);
+  if (extra) {
+    batch.delete(doc(db, 'rooms', room.id, 'roster', email));
+    batch.update(doc(db, 'rooms', room.id), { extraStudentEmails: arrayRemove(email) });
+  } else batch.update(doc(db, 'rooms', room.id), { removedStudentEmails: arrayUnion(email) });
+  await batch.commit();
+}
+
 // ---------------- Items trong phòng: announcements | sessions | materials | questions ----------------
 export async function listItems(roomId, kind) {
   return all(collection(db, 'rooms', roomId, kind));
@@ -143,6 +189,18 @@ export async function addItem(roomId, kind, data) {
     ...data, roomId, authorEmail: p.email, authorName: p.name || p.email, createdAt: serverTimestamp(),
   });
   return ref.id;
+}
+/** Thêm nhiều mục một lần (vd. sinh lịch học cả học phần). */
+export async function addItems(roomId, kind, list) {
+  const p = state.profile;
+  for (let i = 0; i < list.length; i += 400) {
+    const batch = writeBatch(db);
+    for (const data of list.slice(i, i + 400)) {
+      batch.set(doc(collection(db, 'rooms', roomId, kind)), { ...data, roomId, authorEmail: p.email, authorName: p.name || p.email, createdAt: serverTimestamp() });
+    }
+    await batch.commit();
+  }
+  return list.length;
 }
 export const updateItem = (roomId, kind, id, data) => updateDoc(doc(db, 'rooms', roomId, kind, id), { ...data, updatedAt: serverTimestamp() });
 export const deleteItem = (roomId, kind, id) => deleteDoc(doc(db, 'rooms', roomId, kind, id));
