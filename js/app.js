@@ -86,7 +86,7 @@ async function renderShell() {
   const course = p.role === 'student' ? (ctx.courses.find((c) => c.status === 'active') || ctx.courses[0]) : null;
   root.innerHTML = String(html`<div class="shell">
     <aside class="sidebar" aria-label="${t('menu')}">
-      <a class="brand" href="#/home"><span class="brand-logo"><img src="assets/img/dnu-logo.png" alt="${school()}" width="42" height="42"></span><span><b>${APP_NAME}</b><small>${school()}<br>${lang === 'vi' ? 'Hệ đào tạo thường xuyên' : 'Continuing Education'}</small></span></a>
+      <a class="brand" href="#/home"><span class="brand-logo"><img src="assets/img/dnu-logo.png" alt="${school()}" width="42" height="42"></span><span><b>${APP_NAME}</b></span></a>
       <div class="nav-group">${t(p.role === 'admin' ? 'navGroupAdmin' : p.role === 'lecturer' ? 'navGroupTeach' : 'navGroupStudy')}</div>
       <nav class="nav">${items.map((it) => it === '-' ? html`<div class="nav-group">${t('navGroupTeach')}</div>` : html`
         <a href="#/${it[0]}" data-key="${it[0]}">${icon(it[1], 18)}<span>${t(it[2])}</span>${it[0] === 'qa' && pending ? html`<span class="badge">${pending}</span>` : ''}${it[0] === 'inbox' && inboxOpen ? html`<span class="badge">${inboxOpen}</span>` : ''}</a>`)}</nav>
