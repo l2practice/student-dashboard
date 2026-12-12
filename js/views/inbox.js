@@ -7,7 +7,7 @@ import { t, lang } from '../i18n.js';
 import { html, icon, avatar, richText, empty, on, openModal, formData, toast, showError, confirmBox, fmtDT, relTime } from '../ui.js';
 
 const L = (vi, en) => (lang === 'vi' ? vi : en);
-export const inboxTitle = () => L('Câu hỏi chung', 'General questions');
+export const inboxTitle = () => L('Câu hỏi gửi admin', 'Questions to admin');
 const byActivity = (a, b) => (b.lastReplyAt || b.createdAt || 0) - (a.lastReplyAt || a.createdAt || 0);
 
 export const loadInbox = async () => (await api.listInbox(isAdmin() ? {} : isLecturer() ? { shared: true } : { mine: true })).sort(byActivity);
@@ -16,7 +16,7 @@ export const loadInbox = async () => (await api.listInbox(isAdmin() ? {} : isLec
 export function askAdmin() {
   let id;
   return openModal({
-    title: L('Đặt câu hỏi chung', 'Ask a general question'), iconName: 'message', submitLabel: t('send'),
+    title: L('Gửi câu hỏi cho admin', 'Ask the admin'), iconName: 'message', submitLabel: t('send'),
     body: html`<div class="notice">${icon('help', 16)} ${L(
       'Câu hỏi này gửi tới Ban quản lý chương trình (admin), không gửi cho giảng viên. Dùng cho học phí, lịch thi, thủ tục, tài khoản… Câu hỏi về nội dung môn học, hãy hỏi trong trang môn đó.',
       'This goes to the programme office (admin), not to a lecturer. Use it for fees, exams, paperwork, accounts… For subject content, ask inside that subject.')}</div>
@@ -36,7 +36,7 @@ export function inboxCard(list) {
   return html`<div class="card"><div class="card-head"><h2>${icon('message')} ${inboxTitle()}</h2>
       <a class="link" href="#/inbox">${t('viewAll')} ${icon('arrowR', 14)}</a></div>
     <p class="muted small" style="margin:0 0 10px">${L('Hỏi Ban quản lý về học phí, lịch thi, thủ tục… (không gửi cho giảng viên).', 'Ask the programme office about fees, exams, paperwork… (not sent to lecturers).')}</p>
-    <button class="btn btn-primary btn-sm" data-act="ask-admin">${icon('edit', 15)} ${L('Đặt câu hỏi chung', 'Ask a general question')}</button>
+    <button class="btn btn-primary btn-sm" data-act="ask-admin">${icon('edit', 15)} ${L('Gửi câu hỏi cho admin', 'Ask the admin')}</button>
     ${list.length ? html`<div class="list mt">${list.slice(0, 3).map((q) => html`<a class="li" href="#/inbox/${q.id}">
       <span class="subj-ic sm c-${q.status === 'answered' ? 'green' : 'orange'}">${icon(q.status === 'answered' ? 'check' : 'clock', 15)}</span>
       <div class="grow"><b>${q.title}</b><div class="meta"><span>${t('q_' + q.status)}</span><span>${relTime(q.lastReplyAt || q.createdAt)}</span></div></div></a>`)}</div>` : ''}
@@ -55,9 +55,9 @@ export async function inboxPage(view, [sub] = []) {
   view.innerHTML = String(html`
     <div class="page-head"><div><h1>${inboxTitle()}</h1><div class="muted">${isAdmin()
       ? L('Câu hỏi sinh viên gửi Ban quản lý (không thuộc môn nào).', 'Questions students sent to the programme office (not tied to a subject).')
-      : isLecturer() ? L('Câu hỏi chung Ban quản lý chia sẻ để thầy/cô nắm thông tin.', 'General questions the programme office shared with you for information.')
+      : isLecturer() ? L('Câu hỏi sinh viên gửi admin, được Ban quản lý chia sẻ để thầy/cô nắm thông tin.', 'Questions students sent to the admin, shared with you for information.')
       : L('Câu hỏi bạn gửi Ban quản lý (admin).', 'Questions you sent to the programme office.')}</div></div>
-      ${isStudent() ? html`<div class="actions"><button class="btn btn-primary" data-act="ask-admin">${icon('edit', 16)} ${L('Đặt câu hỏi chung', 'Ask a general question')}</button></div>` : ''}</div>
+      ${isStudent() ? html`<div class="actions"><button class="btn btn-primary" data-act="ask-admin">${icon('edit', 16)} ${L('Gửi câu hỏi cho admin', 'Ask the admin')}</button></div>` : ''}</div>
     <div class="qa">
       <div class="card">
         <div class="seg" style="margin-bottom:10px" data-seg></div>
@@ -114,8 +114,8 @@ async function thread(el, question) {
       <textarea class="input" name="body" rows="4" placeholder="${admin ? t('replyPh') : t('followUpPh')}"></textarea>
       ${admin ? html`<details class="share-box" data-share>
         <summary>${icon('share', 15)} ${L('Chia sẻ cho giảng viên để nắm thông tin', 'Share with lecturers for information')} <b data-share-count></b></summary>
-        <p class="muted small">${L('Giảng viên được chọn nhận email (câu hỏi + câu trả lời) và xem được câu hỏi này trong mục Câu hỏi chung, nhưng không trả lời. Có thể chỉ chia sẻ mà không cần nhập trả lời.',
-          'Selected lecturers get an email (question + answer) and can view this question under General questions, read-only. You can share without writing a reply.')}</p>
+        <p class="muted small">${L('Giảng viên được chọn nhận email (câu hỏi + câu trả lời) và xem được câu hỏi này trong mục Câu hỏi gửi admin, nhưng không trả lời. Có thể chỉ chia sẻ mà không cần nhập trả lời.',
+          'Selected lecturers get an email (question + answer) and can view this question under Questions to admin, read-only. You can share without writing a reply.')}</p>
         <input class="input" data-share-q placeholder="${L('Tìm giảng viên…', 'Search lecturers…')}">
         <div class="share-pick">${lecturers.length ? lecturers.sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email, 'vi')).map((u) => html`
           <label class="check" data-name="${`${u.name || ''} ${u.email}`.toLowerCase()}"><input type="checkbox" name="share" value="${u.email}" ${shared.includes(u.email) ? 'checked disabled' : ''}>

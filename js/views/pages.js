@@ -29,6 +29,11 @@ function bindSessions(view, sessions) {
 }
 
 // ================= Dashboard sinh viên =================
+/** SV chưa được xếp vào môn nào: nói rõ lý do và cho hỏi admin ngay. */
+const noSubjects = () => html`<div class="empty no-subjects">${icon('layers', 30)}
+  <b>${t('noSubjectsTitle')}</b><span>${t('noSubjectsSub')}</span>
+  <button class="btn btn-soft btn-sm" data-act="ask-admin">${icon('message', 15)} ${lang === 'vi' ? 'Gửi câu hỏi cho admin' : 'Ask the admin'}</button></div>`;
+
 export async function studentHome(view) {
   await loadCtx();
   const rooms = liveRooms().length ? liveRooms() : ctx.rooms;
@@ -47,7 +52,7 @@ export async function studentHome(view) {
     <div class="grid g-main">
       <div class="stack">
         <div class="card"><div class="card-head"><h2>${icon('layers')} ${t('mySubjects')} (${rooms.length})</h2><a class="link" href="#/subjects">${t('viewAll')} ${icon('arrowR', 14)}</a></div>
-          ${rooms.length ? html`<div class="subj-grid">${rooms.map((r) => subjCard(r))}</div>` : empty()}</div>
+          ${rooms.length ? html`<div class="subj-grid">${rooms.map((r) => subjCard(r))}</div>` : noSubjects()}</div>
         <div class="grid g-2">
           <div class="card"><div class="card-head"><h2>${icon('folder')} ${t('newMaterials')}</h2></div>
             <div class="list">${mats.sort(byNewest).slice(0, 4).map((m) => html`<a class="li" href="#/room/${m.room.id}/materials"><span class="subj-ic sm c-${roomColor(m.room)}">${icon('file', 15)}</span>
@@ -182,8 +187,9 @@ async function studentSubjects(view) {
     ${groups.length ? groups.map(({ c, rooms }) => html`<div class="card" style="margin-bottom:18px">
       <div class="card-head">${c ? html`<h2>${icon('layers')} ${c.name}</h2>${statusPill(c.status)}<span class="muted small right">${fmtD(c.startDate)} – ${fmtD(c.endDate)}</span>` : html`<h2>${icon('layers')} ${L('Môn học khác', 'Other subjects')}</h2>`}</div>
       <div class="subj-list">${rooms.map((r) => subjectRow(r, of(r)))}</div>
-    </div>`) : html`<div class="card">${empty()}</div>`}
+    </div>`) : html`<div class="card">${noSubjects()}</div>`}
     <p class="muted xs">${L('Số tiết đã học được tính từ lịch học: mỗi buổi đã kết thúc tính theo thời lượng, 1 tiết = 50 phút.', 'Periods done are counted from the schedule: each finished session counts by its length, 1 period = 50 minutes.')}</p>`);
+  bindInboxCard(view);
 }
 
 // ================= Lịch học =================

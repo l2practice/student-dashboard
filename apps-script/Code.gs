@@ -317,8 +317,8 @@ function notifyInbox_(email, user, req) {
   if (q.authorEmail !== email) throw new Error('Không có quyền');
   if (q.notifiedAt) return { skipped: 'already' };
   const to = adminEmails_();
-  if (to.length) mail_(to, '[Learning Dashboard] Câu hỏi chung: ' + q.title, {
-    heading: 'Câu hỏi chung mới', badge: 'Gửi Ban quản lý',
+  if (to.length) mail_(to, '[Learning Dashboard] Câu hỏi gửi admin: ' + q.title, {
+    heading: 'Câu hỏi mới gửi admin', badge: 'Gửi Ban quản lý',
     intro: 'Sinh viên vừa gửi câu hỏi chung cho Ban quản lý chương trình.',
     blocks: [{ who: studentLabel_(q) + ' · ' + q.authorEmail, title: q.title, body: q.body, kind: 'student' }],
     url: inboxLink_(req.inboxId), cta: 'Mở câu hỏi và trả lời',
@@ -341,7 +341,7 @@ function notifyInboxReply_(email, user, req) {
   if (user.role === 'admin') {
     to = [q.authorEmail];
     mail_(to, '[Learning Dashboard] Ban quản lý đã trả lời: ' + q.title, {
-      heading: 'Câu hỏi của bạn đã có trả lời', badge: 'Câu hỏi chung',
+      heading: 'Câu hỏi của bạn đã có trả lời', badge: 'Câu hỏi gửi admin',
       intro: 'Chào ' + (q.authorName || 'bạn') + ', Ban quản lý chương trình đã trả lời câu hỏi của bạn.',
       blocks: [asked, { who: last.authorName + ' · Ban quản lý', body: last.body, kind: 'staff' }],
       url: inboxLink_(req.inboxId), cta: 'Xem câu trả lời',
@@ -349,7 +349,7 @@ function notifyInboxReply_(email, user, req) {
   } else if (email === q.authorEmail) {
     to = adminEmails_();
     if (to.length) mail_(to, '[Learning Dashboard] Sinh viên hỏi thêm: ' + q.title, {
-      heading: 'Sinh viên hỏi thêm', badge: 'Câu hỏi chung', intro: 'Sinh viên vừa hỏi thêm trong một câu hỏi chung.',
+      heading: 'Sinh viên hỏi thêm', badge: 'Câu hỏi gửi admin', intro: 'Sinh viên vừa hỏi thêm trong một câu hỏi gửi admin.',
       blocks: [asked, { who: studentLabel_(q), body: last.body, kind: 'student' }],
       url: inboxLink_(req.inboxId), cta: 'Mở câu hỏi',
     });
