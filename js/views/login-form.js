@@ -2,20 +2,22 @@
 // có thể đổi bố cục mà không đụng tới logic: chèn passwordLoginForm() rồi gọi bindPasswordLogin(root).
 import { api } from '../data/index.js';
 import { t } from '../i18n.js';
-import { html, toast, showError, openModal } from '../ui.js';
+import { html, icon, toast, showError, openModal } from '../ui.js';
 
-export const passwordLoginForm = () => html`<form class="stack" data-pw novalidate>
-    <input class="input" name="login" autocomplete="username" required placeholder="${t('loginIdPh')}" aria-label="${t('loginIdPh')}">
-    <input class="input" type="password" name="password" autocomplete="current-password" required placeholder="${t('loginPwPh')}" aria-label="${t('loginPwPh')}">
-    <button class="btn" style="width:100%;height:42px">${t('loginSubmit')}</button>
-  </form>
-  <div class="row" style="margin-top:8px"><span class="hint grow" style="margin:0">${t('loginHint')}</span>
-    <a href="#" class="small" data-act="forgot" style="white-space:nowrap">${t('loginForgot')}</a></div>`;
+export const passwordLoginForm = () => html`<form data-pw novalidate>
+    <label class="auth-label" for="loginId">${t('loginIdLabel')}</label>
+    <div class="auth-inp">${icon('user', 20)}<input id="loginId" name="login" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+    <label class="auth-label" for="loginPw">${t('loginPwPh')}</label>
+    <div class="auth-inp">${icon('lock', 20)}<input id="loginPw" type="password" name="password" autocomplete="current-password" required>
+      <button type="button" class="auth-eye" data-act="eye" aria-label="${t('loginShowPw')}">${icon('eye', 20)}</button></div>
+    <div class="auth-row"><a href="#" data-act="forgot">${t('loginForgot')}</a></div>
+    <button class="auth-submit" type="submit">${t('loginSubmit')}</button>
+  </form>`;
 
 export function bindPasswordLogin(root) {
   root.querySelector('[data-pw]')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const f = e.target, btn = f.querySelector('button');
+    const f = e.target, btn = f.querySelector('[type=submit]');
     if (!f.login.value.trim() || !f.password.value) return toast(t('loginBad'), 'err');
     btn.disabled = true;
     try { await api.signInPassword(f.login.value, f.password.value); }
@@ -24,6 +26,10 @@ export function bindPasswordLogin(root) {
       else if (err.code === 'login/throttled' || err.code === 'auth/too-many-requests') toast(t('loginThrottled'), 'err');
       else showError(err);
     } finally { btn.disabled = false; }
+  });
+  root.querySelector('[data-act=eye]')?.addEventListener('click', (e) => {
+    const pw = root.querySelector('#loginPw'); pw.type = pw.type === 'password' ? 'text' : 'password';
+    e.currentTarget.classList.toggle('on', pw.type === 'text');
   });
   root.querySelector('[data-act=forgot]')?.addEventListener('click', (e) => {
     e.preventDefault();

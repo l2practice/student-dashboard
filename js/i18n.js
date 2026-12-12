@@ -16,8 +16,8 @@ const VI = {
   // trạng thái khóa
   st_upcoming: 'Sắp mở', st_active: 'Đang diễn ra', st_ended: 'Đã kết thúc',
   // đăng nhập
-  loginTitle: 'Đăng nhập DNU Learn', loginSub: 'Dành cho sinh viên, giảng viên các khóa Đào tạo thường xuyên ngành Sư phạm Tiếng Anh.',
-  loginGoogle: 'Đăng nhập bằng Google', loginOr: 'hoặc đăng nhập bằng email / MSSV',
+  loginTitle: 'Đăng nhập', loginSub: 'Dành cho sinh viên, giảng viên các khóa Đào tạo thường xuyên ngành Sư phạm Tiếng Anh.',
+  loginGoogle: 'Đăng nhập bằng Google', loginOrShort: 'hoặc', loginIdLabel: 'Email hoặc MSSV', loginShowPw: 'Hiện mật khẩu', loginOr: 'hoặc đăng nhập bằng email / MSSV',
   loginIdPh: 'Email hoặc mã số sinh viên', loginPwPh: 'Mật khẩu', loginSubmit: 'Đăng nhập', loginForgot: 'Quên mật khẩu?',
   loginHint: 'Lần đầu đăng nhập: dùng mật khẩu mặc định do nhà trường cung cấp, sau đó đổi mật khẩu của riêng bạn.',
   loginBad: 'Email/MSSV hoặc mật khẩu không đúng.', loginThrottled: 'Sai quá nhiều lần. Vui lòng thử lại sau 15 phút.',
@@ -145,8 +145,8 @@ const EN = {
   signOut: 'Sign out', language: 'Language', menu: 'Menu', profile: 'Profile',
   role_student: 'Student', role_lecturer: 'Lecturer', role_admin: 'Admin',
   st_upcoming: 'Upcoming', st_active: 'In progress', st_ended: 'Ended',
-  loginTitle: 'Sign in to DNU Learn', loginSub: 'For students and lecturers of the Continuing Education English Teacher Education programme.',
-  loginGoogle: 'Sign in with Google', loginOr: 'or sign in with email / student ID',
+  loginTitle: 'Sign in', loginSub: 'For students and lecturers of the Continuing Education English Teacher Education programme.',
+  loginGoogle: 'Sign in with Google', loginOrShort: 'or', loginIdLabel: 'Email or student ID', loginShowPw: 'Show password', loginOr: 'or sign in with email / student ID',
   loginIdPh: 'Email or student ID', loginPwPh: 'Password', loginSubmit: 'Sign in', loginForgot: 'Forgot password?',
   loginHint: 'First sign-in: use the default password given by the university, then set your own.',
   loginBad: 'Wrong email/student ID or password.', loginThrottled: 'Too many attempts. Please try again in 15 minutes.',

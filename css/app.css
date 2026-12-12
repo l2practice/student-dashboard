@@ -323,14 +323,62 @@ a.card.stat:hover { border-color: var(--primary-100); }
 .spinner { width: 28px; height: 28px; border: 3px solid var(--line); border-top-color: var(--primary); border-radius: 50%; animation: spin .8s linear infinite; margin: 60px auto; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* Đăng nhập */
-.login { min-height: 100vh; display: grid; grid-template-columns: 1fr 1fr; }
-.login-art { background: linear-gradient(160deg, var(--side-1), var(--side-2)); color: #fff; padding: 48px; display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; }
-.login-art h2 { font-size: 34px; line-height: 1.2; font-weight: 800; max-width: 460px; }
-.login-art p { color: var(--side-muted); max-width: 440px; line-height: 1.6; }
-.login-art .big-cap { position: absolute; right: -40px; bottom: -30px; opacity: .08; }
-.login-box { display: grid; place-items: center; padding: 32px; }
-.login-box .card { width: min(420px, 100%); padding: 30px; }
+/* Đăng nhập — theo trang đăng nhập l2practice.github.io/exams: nền mint, logo trường, minh hoạ, thẻ kính mờ */
+.auth {
+  --a-nv: #143f3a; --a-p: #168f89; --a-p-hv: #0d716d; --a-ink: #19342f; --a-ink-3: #788d88; --a-line: #cfe2e0; --a-ring: rgba(22, 143, 137, .22);
+  position: relative; isolation: isolate; min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); overflow: hidden; color: var(--a-nv); font-size: 15px;
+  background: radial-gradient(ellipse at 20% 27%, rgba(255, 255, 255, .82), transparent 43%), radial-gradient(ellipse at 82% 68%, rgba(94, 198, 190, .30), transparent 46%), linear-gradient(135deg, #d7f0ed 0%, #eaf7f6 46%, #d7f1ef 100%);
+}
+.auth::before { content: ''; position: absolute; z-index: -1; pointer-events: none; left: -2%; right: -2%; bottom: -1px; height: 18%; background: linear-gradient(180deg, rgba(133, 216, 208, .25), rgba(89, 191, 184, .43)); clip-path: polygon(0 40%, 14% 56%, 28% 78%, 43% 84%, 57% 62%, 70% 52%, 84% 69%, 100% 40%, 100% 100%, 0 100%); }
+.auth-hero { padding: 40px 44px 24px; display: flex; flex-direction: column; min-width: 0; }
+.hero-top { display: flex; align-items: center; gap: 14px; margin-bottom: clamp(40px, 7vh, 72px); }
+.hero-logo { width: 58px; height: 58px; border-radius: 50%; background: #fff; box-shadow: 0 4px 14px rgba(20, 63, 58, .12); }
+.hero-org { display: flex; flex-direction: column; line-height: 1.35; font-size: 13.5px; }
+.hero-org b { letter-spacing: .02em; }
+.hero-title { font-size: clamp(40px, 3.6vw, 58px); line-height: 1.06; font-weight: 750; letter-spacing: -.04em; text-wrap: balance; }
+.hero-accent { background: linear-gradient(100deg, #0c6d67, #138f89 58%, #287c89); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.hero-rule { width: 92px; height: 5px; border-radius: 99px; background: linear-gradient(90deg, #168f89, #47b9ac); margin: 24px 0 22px; box-shadow: 0 3px 9px rgba(22, 143, 137, .16); }
+.hero-foot { margin: 0; font-size: 15px; line-height: 1.65; max-width: 500px; color: #426b63; }
+.auth-art { width: min(90%, 600px); align-self: center; margin: auto auto 0; padding-top: 16px; }
+.auth-art img { display: block; width: 100%; height: auto; }
+.auth-side { display: flex; align-items: flex-start; justify-content: center; min-width: 0; padding: clamp(40px, 11vh, 104px) clamp(24px, 5vw, 72px) 40px; }
+.auth-card { width: 100%; max-width: 520px; padding: 40px; background: rgba(255, 255, 255, .78); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); border: 1px solid rgba(255, 255, 255, .92); border-radius: 28px; box-shadow: 0 22px 60px rgba(36, 83, 75, .12); color: var(--a-ink); }
+.auth-card h1 { font-size: 30px; font-weight: 750; color: var(--a-nv); }
+.auth-card .lang-switch .on { color: var(--a-nv); }
+.auth-sub { margin: 6px 0 20px; color: var(--a-ink-3); line-height: 1.55; }
+.auth-mobile-brand { display: none; }
+.auth-label { display: block; margin: 14px 0 7px; font-weight: 600; font-size: 14px; }
+.auth-inp { position: relative; color: var(--a-ink-3); }
+.auth-inp > .ic { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.auth-inp input { width: 100%; height: 52px; padding: 0 46px; border: 1.5px solid var(--a-line); border-radius: 14px; background: rgba(255, 255, 255, .85); color: var(--a-ink); font-size: 15px; outline: none; transition: border-color .15s, box-shadow .15s; }
+.auth-inp input:focus { border-color: var(--a-p); box-shadow: 0 0 0 3px var(--a-ring); }
+.auth-eye { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 10px; background: none; color: var(--a-ink-3); cursor: pointer; }
+.auth-eye:hover, .auth-eye.on { color: var(--a-p); }
+.auth-row { display: flex; justify-content: flex-end; margin: 10px 0 4px; }
+.auth-row a { color: var(--a-p); font-weight: 600; font-size: 14px; }
+.auth-row a:hover { text-decoration: underline; }
+.auth-submit, .auth-google { width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px; border-radius: 15px; font-weight: 600; font-size: 15.5px; cursor: pointer; transition: background .18s, box-shadow .18s, transform .12s; }
+.auth-submit { height: 56px; margin-top: 12px; border: 0; color: #fff; background: linear-gradient(110deg, #168f89, #087e78); box-shadow: 0 9px 20px rgba(22, 143, 137, .16); }
+.auth-submit:hover { background: linear-gradient(110deg, #0d7b76, #075f5b); box-shadow: 0 12px 25px rgba(22, 143, 137, .22); }
+.auth-submit:disabled { opacity: .6; cursor: wait; }
+.auth-google { height: 52px; border: 1.5px solid var(--a-line); background: #fff; color: var(--a-ink); }
+.auth-google:hover { background: #f3f8f7; border-color: #b8d6d2; }
+.auth-submit:active, .auth-google:active { transform: translateY(1px); }
+.auth-submit:focus-visible, .auth-google:focus-visible, .auth-eye:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--a-ring); }
+.auth-or { display: flex; align-items: center; gap: 12px; margin: 18px 0; color: var(--a-ink-3); font-size: 13px; }
+.auth-or::before, .auth-or::after { content: ''; flex: 1; height: 1px; background: var(--a-line); }
+.auth-notes { margin: 18px 0 0; padding: 14px 18px 14px 34px; border-radius: 16px; background: rgba(221, 243, 239, .8); color: #47645e; font-size: 13px; line-height: 1.65; }
+.auth .role-pick button { border-color: var(--a-line); }
+.auth .role-pick button:hover { border-color: var(--a-p); background: #ecf8f6; }
+/* Màn hình phụ (đổi mật khẩu lần đầu, không có quyền) dùng cùng nền */
+.auth-solo { grid-template-columns: 1fr; place-items: center; padding: 24px 16px; }
+.auth-solo .auth-card { max-width: 440px; padding: 32px; }
+@media (min-width: 921px) and (max-width: 1180px) {
+  .auth { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .auth-hero { padding: 30px 32px; }
+  .auth-side { padding: clamp(32px, 8vh, 72px) 24px 24px; }
+  .auth-card { padding: 34px; }
+}
 .divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12.5px; margin: 18px 0; }
 .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 .role-pick { display: grid; gap: 10px; }
@@ -351,8 +399,16 @@ a.card.stat:hover { border-color: var(--primary-100); }
   .topbar { padding: 0 14px; gap: 8px; }
   .content { padding: 18px 14px 32px; }
   .g-3, .g-2, .g-side, .qa { grid-template-columns: 1fr; }
-  .login { grid-template-columns: 1fr; }
-  .login-art { display: none; }
+  .auth { grid-template-columns: 1fr; }
+  .auth-hero { display: none; }
+  .auth-mobile-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
+  .auth-mobile-brand img { width: 44px; height: 44px; border-radius: 50%; background: #fff; box-shadow: 0 3px 10px rgba(20, 63, 58, .12); }
+  .auth-mobile-brand span { display: flex; flex-direction: column; line-height: 1.3; }
+  .auth-mobile-brand b { font-size: 16px; color: var(--a-nv); }
+  .auth-mobile-brand small { color: var(--a-ink-3); font-size: 12.5px; }
+  .auth-side { padding: 24px 16px 40px; }
+  .auth-card { padding: 28px 22px; border-radius: 24px; }
+  .auth-card h1 { font-size: 26px; }
   .hero .course-chip { display: none; }
   .user-chip .who { display: none; }
 }
