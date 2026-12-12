@@ -91,6 +91,27 @@ Từ đây, admin thêm giảng viên, khóa học và sinh viên ngay trong ứ
 
 > Mỗi lần sửa `Code.gs`: **Deploy → Manage deployments → ✏️ Edit → Version: New version → Deploy**. URL giữ nguyên.
 
+### Nhập tài khoản GV/SV từ Google Sheet (tùy chọn)
+
+Ngoài form trong web app, admin có thể quản lý tài khoản ngay trong Google Sheet chứa script:
+
+1. Mở lại Sheet (F5) → menu **DNU Learn → Tạo tab GiangVien / SinhVien**.
+2. Điền dữ liệu từ hàng 2. Thứ tự cột không quan trọng, chỉ cần đúng tên tiêu đề:
+
+   | Tab | Cột | Ghi chú |
+   |---|---|---|
+   | `GiangVien` | `email` · `ho_ten` · `chuc_danh` · `vai_tro` · `xoa` · `ket_qua` | `vai_tro`: `lecturer` (để trống cũng được) hoặc `admin` |
+   | `SinhVien` | `email` · `mssv` · `ho_ten` · `lop` · `ma_khoa` · `xoa` · `ket_qua` | `ma_khoa`: mã khóa đã tạo trong web app, vd `K17`; nhiều khóa cách nhau bằng dấu phẩy |
+
+3. **DNU Learn → Đồng bộ lên Firebase**. Cột `ket_qua` báo từng dòng: đã tạo, đã cập nhật, không đổi hoặc lỗi.
+
+Quy tắc:
+- Chỉ chạy khi bấm menu, không tự động. Chạy lại nhiều lần vẫn an toàn.
+- Xóa dòng khỏi sheet **không** xóa trên Firebase. Muốn xóa tài khoản, ghi `x` vào cột `xoa` rồi đồng bộ. GV còn được phân công môn nào thì phải gỡ phân công trong web app trước. Script không cho xóa hay hạ quyền admin cuối cùng.
+- `ma_khoa` chỉ **thêm** khóa vào hồ sơ SV. Gỡ SV khỏi một khóa thì làm trong web app.
+- Một email không thể vừa là GV vừa là SV; dòng như vậy sẽ báo lỗi.
+- Script ghi Firestore bằng quyền của tài khoản Google đang mở Sheet, nên tài khoản đó cần quyền IAM trên project Firebase (Cloud Datastore User + Service Usage Consumer).
+
 **Vì sao chọn “Anyone”?** Web app phải nhận được yêu cầu từ trình duyệt. Mọi yêu cầu đều kèm Firebase ID token, và script xác minh token rồi kiểm tra vai trò, phòng học trước khi gửi mail, nhận tệp hay sao lưu. Không có token hợp lệ thì script không làm gì.
 
 ### Giới hạn cần biết
