@@ -16,8 +16,9 @@ const VI = {
   // trạng thái khóa
   st_upcoming: 'Sắp mở', st_active: 'Đang diễn ra', st_ended: 'Đã kết thúc',
   // đăng nhập
-  loginTitle: 'Đăng nhập DNU Learn', loginSub: 'Dành cho sinh viên, giảng viên các khóa Đào tạo thường xuyên ngành Sư phạm Tiếng Anh.',
-  loginGoogle: 'Đăng nhập bằng Google', loginOr: 'hoặc đăng nhập bằng email / MSSV',
+  loginTitle: 'Đăng nhập', loginSub: 'Dành cho sinh viên, giảng viên các khóa Đào tạo thường xuyên ngành Sư phạm Tiếng Anh.',
+  loginGoogle: 'Đăng nhập bằng Google', loginOrShort: 'hoặc', loginIdLabel: 'Email hoặc MSSV', loginShowPw: 'Hiện mật khẩu',
+  loginNoteChange: 'Lần đầu đăng nhập bằng mật khẩu được cấp, hệ thống sẽ yêu cầu bạn đổi mật khẩu.', loginOr: 'hoặc đăng nhập bằng email / MSSV',
   loginIdPh: 'Email hoặc mã số sinh viên', loginPwPh: 'Mật khẩu', loginSubmit: 'Đăng nhập', loginForgot: 'Quên mật khẩu?',
   loginHint: 'Email không phải Gmail: mật khẩu được gửi vào hộp thư khi nhà trường tạo tài khoản.',
   loginBad: 'Email/MSSV hoặc mật khẩu không đúng.', loginThrottled: 'Sai quá nhiều lần. Vui lòng thử lại sau 15 phút.',
@@ -134,8 +135,9 @@ const EN = {
   signOut: 'Sign out', language: 'Language', menu: 'Menu', profile: 'Profile',
   role_student: 'Student', role_lecturer: 'Lecturer', role_admin: 'Admin',
   st_upcoming: 'Upcoming', st_active: 'In progress', st_ended: 'Ended',
-  loginTitle: 'Sign in to DNU Learn', loginSub: 'For students and lecturers of the Continuing Education English Teacher Education programme.',
-  loginGoogle: 'Sign in with Google', loginOr: 'or sign in with email / student ID',
+  loginTitle: 'Sign in', loginSub: 'For students and lecturers of the Continuing Education English Teacher Education programme.',
+  loginGoogle: 'Sign in with Google', loginOrShort: 'or', loginIdLabel: 'Email or student ID', loginShowPw: 'Show password',
+  loginNoteChange: 'The first time you sign in with an issued password, you will be asked to change it.', loginOr: 'or sign in with email / student ID',
   loginIdPh: 'Email or student ID', loginPwPh: 'Password', loginSubmit: 'Sign in', loginForgot: 'Forgot password?',
   loginHint: 'Non-Gmail addresses: your password is emailed to you when the university creates your account.',
   loginBad: 'Wrong email/student ID or password.', loginThrottled: 'Too many attempts. Please try again in 15 minutes.',
