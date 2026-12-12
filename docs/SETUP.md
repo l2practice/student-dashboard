@@ -16,6 +16,7 @@ Làm lần lượt 4 phần dưới đây. Phần 1 và 2 là bắt buộc. Ph�
 1. **Build → Authentication → Get started → Sign-in method**:
    - Bật **Google**.
    - Bật **Email/Password**, rồi bật thêm mục **Email link (passwordless sign-in)**. Không cần bật đăng nhập bằng mật khẩu.
+   - Sinh viên đăng nhập bằng đúng email admin đã nhập (Excel hoặc tab `SinhVien`): email Gmail/Google Workspace dùng nút Google; email khác (Yahoo, Outlook, email trường không thuộc Google…) nhập email vào ô bên dưới → bấm **Gửi liên kết** → mở thư và bấm liên kết. Không cần mật khẩu. Nếu mở liên kết trên máy khác, trang sẽ hỏi lại email.
 2. **Authentication → Settings → Authorized domains → Add domain**: `l2practice.github.io`
 
 ### 1.3 Lấy cấu hình web
@@ -101,7 +102,7 @@ Ngoài form trong web app, admin có thể quản lý tài khoản ngay trong Go
    | Tab | Cột | Ghi chú |
    |---|---|---|
    | `GiangVien` | `email` · `ho_ten` · `chuc_danh` · `vai_tro` · `xoa` · `ket_qua` | `vai_tro`: `lecturer` (để trống cũng được) hoặc `admin` |
-   | `SinhVien` | `email` · `mssv` · `ho_ten` · `lop` · `ma_khoa` · `xoa` · `ket_qua` | `ma_khoa`: mã khóa đã tạo trong web app, vd `K17`; nhiều khóa cách nhau bằng dấu phẩy |
+   | `SinhVien` | `email` · `mssv` · `ho_ten` · `ngay_sinh` · `so_dien_thoai` · `lop` · `ma_khoa` · `xoa` · `ket_qua` | `ma_khoa`: mã khóa đã tạo trong web app, vd `K17`; nhiều khóa cách nhau bằng dấu phẩy. `ngay_sinh` dạng dd/mm/yyyy, `so_dien_thoai` 10 số. Tab tạo trước đây: chạy lại **Tạo tab GiangVien / SinhVien** để thêm 2 cột mới vào cuối |
 
 3. **DNU Learn → Đồng bộ lên Firebase**. Cột `ket_qua` báo từng dòng: đã tạo, đã cập nhật, không đổi hoặc lỗi.
 

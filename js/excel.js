@@ -21,7 +21,38 @@ const HEADERS = {
   name: ['hoten', 'hovaten', 'ten', 'fullname', 'name', 'hotensinhvien'],
   email: ['email', 'mail', 'diachiemail', 'thudientu'],
   className: ['lop', 'khoalop', 'khoa', 'class', 'classname', 'lophoc'],
+  dob: ['ngaysinh', 'ns', 'dob', 'dateofbirth', 'birthday', 'birthdate', 'ngaythangnamsinh'],
+  phone: ['sodienthoai', 'sdt', 'dienthoai', 'dt', 'phone', 'phonenumber', 'mobile', 'didong'],
 };
+
+const pad2 = (n) => String(n).padStart(2, '0');
+/**
+ * Ngày sinh → 'YYYY-MM-DD'. Nhận Date của Excel, 'dd/mm/yyyy', 'd-m-yyyy', 'yyyy-mm-dd'.
+ * Trả '' nếu trống, null nếu không hiểu được.
+ */
+export function normDob(v) {
+  if (v == null || v === '') return '';
+  if (v instanceof Date) return isNaN(v) ? null : `${v.getUTCFullYear()}-${pad2(v.getUTCMonth() + 1)}-${pad2(v.getUTCDate())}`;
+  const s = String(v).trim();
+  if (!s) return '';
+  let y, m, d, x;
+  if ((x = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/))) [, y, m, d] = x;
+  else if ((x = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/))) [, d, m, y] = x;
+  else return null;
+  const dt = new Date(Date.UTC(+y, +m - 1, +d));
+  if (dt.getUTCMonth() !== +m - 1 || dt.getUTCDate() !== +d || +y < 1900 || dt > new Date()) return null;
+  return `${y}-${pad2(m)}-${pad2(d)}`;
+}
+/** Số điện thoại → chỉ còn chữ số (giữ số 0 đầu; +84 → 0). '' nếu trống, null nếu sai định dạng. */
+export function normPhone(v) {
+  let s = String(v ?? '').replace(/[\s.\-()]/g, '');
+  if (!s) return '';
+  if (s.startsWith('+84')) s = '0' + s.slice(3);
+  else if (/^84\d{9}$/.test(s)) s = '0' + s.slice(2);
+  if (!/^\d+$/.test(s)) return null;
+  if (s.length === 9 && s[0] !== '0') s = '0' + s; // Excel lưu dạng số nên mất số 0 đầu
+  return s.length >= 10 && s.length <= 11 ? s : null;
+}
 
 function cellText(v) {
   if (v == null) return '';
@@ -34,7 +65,7 @@ function cellText(v) {
   return String(v);
 }
 
-/** → { rows: [{ _row, studentId, name, email, className }], missingCols: [] } */
+/** → { rows: [{ _row, studentId, name, email, className, dobRaw, phoneRaw }], missingCols: [] } */
 export async function parseStudentFile(file) {
   const ExcelJS = await loadExcelJS();
   const wb = new ExcelJS.Workbook();
@@ -56,7 +87,9 @@ export async function parseStudentFile(file) {
   for (let r = headerRow + 1; r <= ws.rowCount; r++) {
     const row = ws.getRow(r);
     const get = (f) => (map[f] ? cellText(row.getCell(map[f]).value).trim() : '');
-    const rec = { _row: r, studentId: get('studentId'), name: get('name').replace(/\s+/g, ' '), email: get('email').toLowerCase(), className: get('className') };
+    const dobCell = map.dob ? row.getCell(map.dob).value : '';
+    const rec = { _row: r, studentId: get('studentId'), name: get('name').replace(/\s+/g, ' '), email: get('email').toLowerCase(), className: get('className'),
+      dobRaw: dobCell instanceof Date ? dobCell : get('dob'), phoneRaw: get('phone') };
     if (rec.studentId || rec.name || rec.email) rows.push(rec);
   }
   return { rows, missingCols };
@@ -75,6 +108,10 @@ export function validateRows(rows, { existing, enrolled, t }) {
     if (!r.name) r.errors.push(t('err_missing', { f: t('fullName') }));
     if (!r.email) r.errors.push(t('err_missing', { f: 'Email' }));
     else if (!EMAIL_RE.test(r.email)) r.errors.push(t('err_email'));
+    r.dob = normDob(r.dobRaw);
+    if (r.dob === null) { r.errors.push(t('err_dob')); r.dob = ''; }
+    r.phone = normPhone(r.phoneRaw);
+    if (r.phone === null) { r.errors.push(t('err_phone')); r.phone = ''; }
     if (r.email && seenEmail.has(r.email)) r.errors.push(t('err_dupFile', { r: seenEmail.get(r.email) }));
     if (r.studentId && seenId.has(r.studentId)) r.errors.push(t('err_dupFile', { r: seenId.get(r.studentId) }));
     if (r.email) seenEmail.set(r.email, r._row);
@@ -83,6 +120,7 @@ export function validateRows(rows, { existing, enrolled, t }) {
     if (enrolled.has(r.email)) r.errors.push(t('err_exists'));
     else if (u && u.role && u.role !== 'student') r.errors.push(t('err_staff'));
     else if (u) r.warnings.push(t('warn_otherCourse'));
+    if (!r.errors.length && (!r.dob || !r.phone)) r.warnings.push(t('warn_missingContact'));
   }
   return rows;
 }
@@ -95,9 +133,11 @@ export async function downloadTemplate() {
   const ExcelJS = await loadExcelJS();
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Sinh vien');
-  ws.columns = [{ header: 'Mã sinh viên', width: 16 }, { header: 'Họ tên', width: 28 }, { header: 'Email', width: 32 }, { header: 'Lớp', width: 18 }];
-  ws.addRow(['K17SV0001', 'Nguyễn Minh Anh', 'minhanh@example.com', 'ĐTTX-SPA-17']);
-  ws.addRow(['K17SV0002', 'Trần Thị Bích', 'bichtt@example.com', 'ĐTTX-SPA-17']);
+  ws.columns = [{ header: 'Mã sinh viên', width: 16 }, { header: 'Họ tên', width: 28 }, { header: 'Ngày sinh', width: 14 },
+    { header: 'Email', width: 32 }, { header: 'Số điện thoại', width: 16 }, { header: 'Lớp', width: 18 }];
+  [1, 3, 5].forEach((c) => { ws.getColumn(c).numFmt = '@'; }); // dạng văn bản: giữ số 0 đầu, ngày không bị đổi
+  ws.addRow(['K17SV0001', 'Nguyễn Minh Anh', '15/03/2001', 'minhanh@example.com', '0901234567', 'ĐTTX-SPA-17']);
+  ws.addRow(['K17SV0002', 'Trần Thị Bích', '02/11/1999', 'bichtt@example.com', '0912345678', 'ĐTTX-SPA-17']);
   ws.getRow(1).eachCell((c) => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = headFill; c.border = border; });
   download(new Blob([await wb.xlsx.writeBuffer()]), 'Mau_danh_sach_sinh_vien.xlsx');
 }

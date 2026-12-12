@@ -8,7 +8,7 @@ import {
   html, raw, icon, roomColor, statusPill, empty, on, openModal, confirmBox, formData, toast, showError,
   fmtD, fmtDM, fmtDT, today, addDays, startOfWeek, dowIdx, PALETTE, avatar, fmtSize,
 } from '../ui.js';
-import { parseStudentFile, validateRows, downloadTemplate } from '../excel.js';
+import { parseStudentFile, validateRows, downloadTemplate, normPhone } from '../excel.js';
 import { openSession } from './room.js';
 
 const crumbs = (...parts) => html`<div class="crumbs">${parts.map((p, i) => html`${i ? icon('chevR', 12) : ''}${Array.isArray(p) ? html`<a href="${p[1]}">${p[0]}</a>` : html`<span>${p}</span>`}`)}</div>`;
@@ -373,16 +373,16 @@ export async function studentsPage(view) {
   const PER = 50;
   const draw = () => {
     const s = q.toLowerCase();
-    const list = users.filter((u) => (!course || (u.courseIds || []).includes(course)) && (!s || `${u.studentId} ${u.name} ${u.email}`.toLowerCase().includes(s)));
+    const list = users.filter((u) => (!course || (u.courseIds || []).includes(course)) && (!s || `${u.studentId} ${u.name} ${u.email} ${u.phone || ''}`.toLowerCase().includes(s)));
     const pages = Math.max(1, Math.ceil(list.length / PER)); page = Math.min(page, pages - 1);
     view.innerHTML = String(html`${crumbs(t('navGroupAdmin'), t('nav_students'))}
       ${head(t('allStudents'), `${t('total')}: ${list.length}`, html`<a class="btn btn-primary" href="#/import">${icon('upload', 16)} ${t('importStudents')}</a>`)}
       <div class="card"><div class="row wrap" style="margin-bottom:12px">
         <div class="searchbox grow" style="max-width:340px">${icon('search', 16)}<input class="input" data-q value="${q}" placeholder="${t('studentId')}, ${t('fullName')}, Email…"></div>
         <select class="input" style="width:auto" data-course><option value="">${t('courseLabel')}: ${t('all')}</option>${ctx.courses.map((c) => html`<option value="${c.id}" ${course === c.id ? raw('selected') : ''}>${c.name}</option>`)}</select></div>
-      ${list.length ? html`<div class="table-wrap"><table class="tbl cards"><thead><tr><th>STT</th><th>${t('studentId')}</th><th>${t('fullName')}</th><th>Email</th><th>${t('className')}</th><th>${t('enrolledCourses')}</th><th class="acts"></th></tr></thead><tbody>
-        ${list.slice(page * PER, page * PER + PER).map((u, i) => html`<tr><td class="num" data-l="STT">${page * PER + i + 1}</td><td data-l="${t('studentId')}">${u.studentId}</td><td data-l="${t('fullName')}"><b>${u.name}</b></td>
-          <td data-l="Email" class="muted">${u.email}</td><td data-l="${t('className')}">${u.className || ''}</td>
+      ${list.length ? html`<div class="table-wrap"><table class="tbl cards"><thead><tr><th>STT</th><th>${t('studentId')}</th><th>${t('fullName')}</th><th>${t('dob')}</th><th>Email</th><th>${t('phone')}</th><th>${t('className')}</th><th>${t('enrolledCourses')}</th><th class="acts"></th></tr></thead><tbody>
+        ${list.slice(page * PER, page * PER + PER).map((u, i) => html`<tr><td class="num" data-l="STT">${page * PER + i + 1}</td><td data-l="${t('studentId')}">${u.studentId}</td><td data-l="${t('fullName')}"><b>${u.name}</b></td><td data-l="${t('dob')}">${fmtD(u.dob)}</td>
+          <td data-l="Email" class="muted">${u.email}</td><td data-l="${t('phone')}">${u.phone || ''}</td><td data-l="${t('className')}">${u.className || ''}</td>
           <td data-l="${t('enrolledCourses')}">${(u.courseIds || []).map((c) => html`<span class="pill pill-upcoming" style="margin:1px">${ctx.courseById[c]?.code || c}</span>`)}</td>
           <td class="acts"><button class="icon-btn" data-act="edit" data-id="${u.email}">${icon('edit', 16)}</button></td></tr>`)}
       </tbody></table></div>
@@ -399,6 +399,8 @@ export async function studentsPage(view) {
       body: html`<div class="form-grid"><label class="field"><span>${t('studentId')}</span><input name="studentId" required value="${u.studentId || ''}"></label>
         <label class="field"><span>${t('className')}</span><input name="className" value="${u.className || ''}"></label></div>
         <label class="field"><span>${t('fullName')}</span><input name="name" required value="${u.name || ''}"></label>
+        <div class="form-grid"><label class="field"><span>${t('dob')}</span><input type="date" name="dob" value="${u.dob || ''}"></label>
+        <label class="field"><span>${t('phone')}</span><input type="tel" name="phone" value="${u.phone || ''}" placeholder="09xxxxxxxx"></label></div>
         <label class="field"><span>Email</span><input value="${u.email}" readonly></label>
         <div class="field"><span>${t('enrolledCourses')}</span>${(u.courseIds || []).map((c) => html`<div class="row small">${ctx.courseById[c]?.name || c}<span class="grow"></span><button type="button" class="btn btn-sm btn-ghost-danger" data-rm="${c}">${t('removeFromCourse')}</button></div>`)}</div>`,
       onMount: (f, close) => f.querySelectorAll('[data-rm]').forEach((btn) => btn.addEventListener('click', async () => {
@@ -406,7 +408,9 @@ export async function studentsPage(view) {
       })),
       onSubmit: async (f) => {
         const d = formData(f);
-        const patch = { studentId: d.studentId.trim(), name: d.name.trim(), className: d.className.trim() };
+        const phone = normPhone(d.phone);
+        if (phone === null) throw new Error(t('err_phone'));
+        const patch = { studentId: d.studentId.trim(), name: d.name.trim(), className: d.className.trim(), dob: d.dob || '', phone };
         await api.updateStudent(u.email, u.courseIds || [], patch);
         Object.assign(u, patch); toast(t('saved')); draw();
       },
@@ -418,8 +422,8 @@ async function courseStudents(box, c) {
   const list = (await api.listCourseStudents(c.id)).sort((a, b) => String(a.studentId).localeCompare(String(b.studentId)));
   box.innerHTML = String(html`<div class="card"><div class="card-head"><h2>${t('studentsOfCourse')} (${list.length})</h2>
       <a class="btn btn-primary btn-sm right" href="#/import/${c.id}">${icon('upload', 16)} ${t('importStudents')}</a></div>
-    ${list.length ? html`<div class="table-wrap"><table class="tbl cards"><thead><tr><th>STT</th><th>${t('studentId')}</th><th>${t('fullName')}</th><th>Email</th><th>${t('className')}</th><th class="acts"></th></tr></thead><tbody>
-      ${list.map((s, i) => html`<tr><td class="num" data-l="STT">${i + 1}</td><td data-l="${t('studentId')}">${s.studentId}</td><td data-l="${t('fullName')}"><b>${s.name}</b></td><td data-l="Email" class="muted">${s.email}</td><td data-l="${t('className')}">${s.className}</td>
+    ${list.length ? html`<div class="table-wrap"><table class="tbl cards"><thead><tr><th>STT</th><th>${t('studentId')}</th><th>${t('fullName')}</th><th>${t('dob')}</th><th>Email</th><th>${t('phone')}</th><th>${t('className')}</th><th class="acts"></th></tr></thead><tbody>
+      ${list.map((s, i) => html`<tr><td class="num" data-l="STT">${i + 1}</td><td data-l="${t('studentId')}">${s.studentId}</td><td data-l="${t('fullName')}"><b>${s.name}</b></td><td data-l="${t('dob')}">${fmtD(s.dob)}</td><td data-l="Email" class="muted">${s.email}</td><td data-l="${t('phone')}">${s.phone || ''}</td><td data-l="${t('className')}">${s.className}</td>
         <td class="acts"><button class="icon-btn danger" data-rm="${s.email}" title="${t('removeFromCourse')}">${icon('trash', 16)}</button></td></tr>`)}
     </tbody></table></div>` : empty()}</div>`);
   on(box, 'click', '[data-rm]', async (e, b) => {
@@ -464,8 +468,8 @@ export async function importPage(view, [courseId]) {
                 ${warn.length ? html`<span style="color:var(--amber)">${icon('alert', 14)} ${t('warnRows')}: <b>${warn.length}</b></span>` : ''}</div></div>
           </div>
           ${st.missingCols.length ? html`<div class="notice err">${icon('alert', 16)} ${t('err_missing', { f: st.missingCols.map((c) => ({ studentId: t('studentId'), name: t('fullName'), email: 'Email' })[c]).join(', ') })} (${lang === 'vi' ? 'không tìm thấy cột' : 'column not found'})</div>` : ''}
-          <div class="table-wrap" style="max-height:420px;overflow:auto"><table class="tbl" style="white-space:nowrap"><thead><tr><th>${t('row')}</th><th>${t('studentId')}</th><th>${t('fullName')}</th><th>Email</th><th>${t('className')}</th><th>${t('status')}</th></tr></thead><tbody>
-            ${rows.map((r) => html`<tr class="${r.errors.length ? 'err' : ''}"><td class="num">${r._row}</td><td>${r.studentId}</td><td>${r.name}</td><td>${r.email}</td><td>${r.className}</td>
+          <div class="table-wrap" style="max-height:420px;overflow:auto"><table class="tbl" style="white-space:nowrap"><thead><tr><th>${t('row')}</th><th>${t('studentId')}</th><th>${t('fullName')}</th><th>${t('dob')}</th><th>Email</th><th>${t('phone')}</th><th>${t('className')}</th><th>${t('status')}</th></tr></thead><tbody>
+            ${rows.map((r) => html`<tr class="${r.errors.length ? 'err' : ''}"><td class="num">${r._row}</td><td>${r.studentId}</td><td>${r.name}</td><td>${r.dob ? fmtD(r.dob) : String(r.dobRaw || '')}</td><td>${r.email}</td><td>${r.phone || r.phoneRaw}</td><td>${r.className}</td>
               <td>${r.errors.length ? html`<span class="pill pill-err">${icon('x', 12)} ${r.errors.join('; ')}</span>` : r.warnings.length ? html`<span class="pill pill-warn" title="${r.warnings.join('; ')}">${icon('alert', 12)} ${r.warnings[0]}</span>` : html`<span class="pill pill-ok">${icon('check', 12)} ${t('ok')}</span>`}</td></tr>`)}
           </tbody></table></div>
           ${bad.length ? html`<div class="notice err mt" style="display:block"><b>${t('rowErrors')} (${bad.length})</b>${bad.slice(0, 8).map((r) => html`<div class="small">• ${t('row')} ${r._row}: ${r.errors.join('; ')}</div>`)}${bad.length > 8 ? html`<div class="small">…</div>` : ''}</div>` : ''}
