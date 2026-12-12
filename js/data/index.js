@@ -1,5 +1,7 @@
 // Chọn lớp dữ liệu: Firebase thật hoặc demo (localStorage). Mọi view chỉ import từ đây.
 import { DEMO, GAS_URL } from '../config.js';
+import { toast } from '../ui.js';
+import { lang } from '../i18n.js';
 
 export const api = DEMO ? await import('./demo.js') : await import('./firebase.js');
 export const gasReady = () => !!GAS_URL && !DEMO;
@@ -21,7 +23,7 @@ export async function gas(action, payload = {}) {
 
 /** Thông báo email — lỗi gửi mail không được chặn thao tác chính. */
 export function notify(action, roomId, questionId) {
-  return gas(action, { roomId, questionId }).catch((e) => console.warn('notify failed:', e));
+  return gas(action, { roomId, questionId }).catch(mailFailed);
 }
 
 /** Tải tệp lên Google Drive qua Apps Script → { url, fileId, size, mimeType } */
@@ -38,5 +40,12 @@ export async function uploadFile(roomId, file) {
 
 /** Email báo câu hỏi chung (inbox) cho admin / câu trả lời cho SV — lỗi không chặn thao tác chính. */
 export function notifyInbox(action, inboxId, extra = {}) {
-  return gas(action, { inboxId, ...extra }).catch((e) => console.warn('notify failed:', e));
+  return gas(action, { inboxId, ...extra }).catch(mailFailed);
+}
+
+/** Nội dung đã lưu nhưng email không gửi được: báo cho người dùng thay vì im lặng. */
+function mailFailed(e) {
+  console.warn('notify failed:', e);
+  const msg = e?.message === 'Failed to fetch' ? (lang === 'vi' ? 'không kết nối được Apps Script' : 'cannot reach Apps Script') : e?.message;
+  toast((lang === 'vi' ? 'Đã lưu, nhưng chưa gửi được email: ' : 'Saved, but the email was not sent: ') + msg, 'err');
 }
