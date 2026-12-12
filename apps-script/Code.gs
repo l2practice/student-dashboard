@@ -410,7 +410,7 @@ function mailHtml_(o) {
     // Đầu thư
     '<tr><td style="background:#3a5372;border-radius:14px 14px 0 0;padding:18px 24px">' +
     '<table role="presentation" width="100%"><tr><td style="color:#fff;font-size:18px;font-weight:bold">' +
-    '<span style="display:inline-block;width:30px;height:30px;line-height:30px;text-align:center;background:#f26a35;border-radius:8px;margin-right:8px;font-size:15px">D</span>DNU Learn</td>' +
+    '<img src="' + appUrl_() + 'assets/img/dnu-logo.png" width="34" height="34" alt="DNU" style="vertical-align:middle;border-radius:50%;background:#fff;margin-right:10px">DNU Learn</td>' +
     '<td align="right" style="color:#c9d6e6;font-size:12px">Trường Đại học Đồng Nai</td></tr></table></td></tr>' +
     // Thân thư
     '<tr><td style="background:#fff;padding:24px 24px 8px">' +
