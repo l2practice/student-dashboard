@@ -295,10 +295,13 @@ export async function updateStudent(email, courseIds, patch) {
 }
 
 // ---------------- Câu hỏi chung gửi Ban quản lý (admin) ----------------
-// inbox/{id}: { title, body, authorEmail, authorName, studentId, status, replyCount, lastReplyAt, createdAt }
-export async function listInbox({ mine } = {}) {
+// inbox/{id}: { title, body, authorEmail, authorName, studentId, status, replyCount, lastReplyAt, createdAt, sharedWith[] }
+// mine: câu hỏi SV tự gửi · shared: câu hỏi admin chia sẻ cho GV · không có: tất cả (admin)
+export async function listInbox({ mine, shared } = {}) {
   const c = collection(db, 'inbox');
-  return all(mine ? query(c, where('authorEmail', '==', state.profile.email)) : c);
+  if (mine) return all(query(c, where('authorEmail', '==', state.profile.email)));
+  if (shared) return all(query(c, where('sharedWith', 'array-contains', state.profile.email)));
+  return all(c);
 }
 export async function addInbox({ title, body }) {
   const p = state.profile;
@@ -316,6 +319,8 @@ export async function addInboxReply(id, body, { asStaff }) {
   });
   await updateDoc(doc(db, 'inbox', id), { status: asStaff ? 'answered' : 'open', replyCount: increment(1), lastReplyAt: serverTimestamp() });
 }
+/** Admin chia sẻ câu hỏi chung cho giảng viên (chỉ thêm, không gỡ người đã nhận email). */
+export const shareInbox = (id, emails) => updateDoc(doc(db, 'inbox', id), { sharedWith: arrayUnion(...emails) });
 export async function deleteInbox(id) {
   const replies = await listInboxReplies(id);
   await Promise.all(replies.map((r) => deleteDoc(doc(db, 'inbox', id, 'replies', r.id))));

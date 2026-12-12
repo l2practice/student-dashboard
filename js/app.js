@@ -23,7 +23,7 @@ const ROUTES = {
   announcements: { all: announcementsPage },
   qa: { all: qaPage },
   room: { all: roomPage },
-  inbox: { student: inboxPage, admin: inboxPage },
+  inbox: { student: inboxPage, lecturer: inboxPage, admin: inboxPage },
   courses: { admin: (v, p) => (p[0] === 'new' ? admin('courseFormPage')(v, []) : admin('coursesPage')(v, p)) },
   course: { admin: admin('courseDetail') },
   rooms: { admin: admin('roomsPage') },
@@ -36,7 +36,7 @@ const ROUTES = {
 };
 const NAV = {
   student: [['home', 'home', 'nav_home'], ['subjects', 'book', 'nav_subjects'], ['schedule', 'calendar', 'nav_schedule'], ['announcements', 'bell', 'nav_announcements'], ['qa', 'message', 'nav_qa'], ['account', 'lock', 'nav_account']],
-  lecturer: [['home', 'home', 'nav_home'], ['subjects', 'book', 'nav_myClasses'], ['schedule', 'calendar', 'nav_schedule'], ['qa', 'message', 'nav_studentQa'], ['announcements', 'megaphone', 'nav_announcements'], ['account', 'lock', 'nav_account']],
+  lecturer: [['home', 'home', 'nav_home'], ['subjects', 'book', 'nav_myClasses'], ['schedule', 'calendar', 'nav_schedule'], ['qa', 'message', 'nav_studentQa'], ['inbox', 'inbox', 'nav_inbox'], ['announcements', 'megaphone', 'nav_announcements'], ['account', 'lock', 'nav_account']],
   admin: [['home', 'grid', 'nav_overview'], ['courses', 'layers', 'nav_courses'], ['rooms', 'book', 'nav_rooms'], ['assign', 'users', 'nav_assign'],
     ['students', 'cap', 'nav_students'], ['lecturers', 'user', 'nav_lecturers'], ['import', 'upload', 'nav_import'], ['settings', 'sliders', 'nav_settings'],
     '-', ['schedule', 'calendar', 'nav_schedule'], ['qa', 'message', 'nav_qa'], ['inbox', 'inbox', 'nav_inbox'], ['announcements', 'megaphone', 'nav_announcements']],

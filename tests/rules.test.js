@@ -2,7 +2,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, collection, query, where, writeBatch, increment, arrayRemove } from 'firebase/firestore';
+import { doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, collection, query, where, writeBatch, increment, arrayRemove, arrayUnion } from 'firebase/firestore';
 
 let env;
 const ADMIN = 'admin@dnu.edu.vn', LEC = 'lec@dnu.edu.vn', LEC2 = 'other@dnu.edu.vn', SV = 'sv1@sv.dnu.edu.vn', SV2 = 'sv2@sv.dnu.edu.vn', SVX = 'svx@sv.dnu.edu.vn';
@@ -204,6 +204,29 @@ test('câu hỏi chung (inbox): SV gửi admin, chỉ người hỏi và admin x
   // Đã có trả lời thì SV không xóa được; admin xóa được
   await assertFails(deleteDoc(doc(sv, 'inbox/g1')));
   await assertSucceeds(deleteDoc(doc(adm, 'inbox/g1')));
+});
+
+test('câu hỏi chung: admin chia sẻ cho GV, GV chỉ xem (không trả lời, không tự chia sẻ)', async () => {
+  const sv = as(SV), lec = as(LEC), lec2 = as(LEC2), adm = as(ADMIN);
+  await assertSucceeds(setDoc(doc(sv, 'inbox/s1'), { title: 'Lịch thi', body: 'Khi nào thi?', authorEmail: SV, status: 'open', replyCount: 0 }));
+  await assertSucceeds(addDoc(collection(adm, 'inbox/s1/replies'), { body: 'Tuần 12', authorEmail: ADMIN, authorRole: 'admin' }));
+  await assertFails(getDoc(doc(lec, 'inbox/s1')));
+  // Chỉ admin được chia sẻ; SV/GV không tự thêm mình
+  await assertFails(updateDoc(doc(sv, 'inbox/s1'), { sharedWith: arrayUnion(LEC) }));
+  await assertFails(updateDoc(doc(lec, 'inbox/s1'), { sharedWith: arrayUnion(LEC) }));
+  await assertSucceeds(updateDoc(doc(adm, 'inbox/s1'), { sharedWith: arrayUnion(LEC) }));
+  // GV được chia sẻ: xem câu hỏi + trả lời, truy vấn array-contains; GV khác thì không
+  await assertSucceeds(getDoc(doc(lec, 'inbox/s1')));
+  await assertSucceeds(getDocs(query(collection(lec, 'inbox'), where('sharedWith', 'array-contains', LEC))));
+  await assertSucceeds(getDocs(collection(lec, 'inbox/s1/replies')));
+  await assertFails(getDocs(collection(lec, 'inbox')));
+  await assertFails(getDoc(doc(lec2, 'inbox/s1')));
+  await assertFails(getDocs(collection(lec2, 'inbox/s1/replies')));
+  // Chỉ xem: không trả lời, không sửa
+  await assertFails(addDoc(collection(lec, 'inbox/s1/replies'), { body: 'x', authorEmail: LEC, authorRole: 'admin' }));
+  await assertFails(updateDoc(doc(lec, 'inbox/s1'), { status: 'answered' }));
+  // sharedWith phải là danh sách
+  await assertFails(updateDoc(doc(adm, 'inbox/s1'), { sharedWith: LEC }));
 });
 
 test('xóa hẳn sinh viên (nút Xóa ở trang Sinh viên): chỉ admin', async () => {
