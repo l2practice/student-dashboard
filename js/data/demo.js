@@ -72,6 +72,21 @@ export async function removeStudent(courseId, email) {
   db.courses[courseId].studentCount = Object.keys(db.students[courseId]).length;
   persist();
 }
+export async function deleteStudent(email) {
+  email = lower(email);
+  for (const c of db.users[email]?.courseIds || []) {
+    if (!db.students[c]?.[email]) continue;
+    delete db.students[c][email];
+    db.courses[c].studentCount = Object.keys(db.students[c]).length;
+  }
+  for (const [id, r] of Object.entries(db.rooms)) {
+    if (db.roster?.[id]) delete db.roster[id][email];
+    r.extraStudentEmails = (r.extraStudentEmails || []).filter((e) => e !== email);
+    r.removedStudentEmails = (r.removedStudentEmails || []).filter((e) => e !== email);
+  }
+  delete db.users[email];
+  persist();
+}
 
 export async function updateStudent(email, courseIds, patch) {
   Object.assign(db.users[email], patch);
