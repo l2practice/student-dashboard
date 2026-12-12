@@ -1,5 +1,5 @@
 // Lịch Tuần / Tháng dùng chung cho sinh viên, giảng viên, admin.
-import { html, icon, raw, roomColor, today, addDays, startOfWeek, parseD, toISO, fmtDM, fmtD, dowIdx } from '../ui.js';
+import { html, icon, raw, roomColor, today, addDays, startOfWeek, parseD, toISO, fmtDM, fmtD, dowIdx, placeOf } from '../ui.js';
 import { t, monthTitle } from '../i18n.js';
 
 const HOUR_PX = 46;
@@ -24,7 +24,7 @@ export function calToolbar(cs, { rooms = [], canAdd = false, showFilter = true }
       <button class="${cs.mode === 'week' ? 'on' : ''}" data-cal="week">${icon('calendar', 15)} ${t('week')}</button>
       <button class="${cs.mode === 'month' ? 'on' : ''}" data-cal="month">${icon('grid', 15)} ${t('month')}</button>
     </div>
-    ${canAdd ? html`<button class="btn btn-primary btn-sm" data-act="add-session">${icon('plus', 16)} ${t('addSession')}</button>` : ''}
+    ${canAdd ? html`<button class="btn btn-sm" data-act="weekly">${icon('calendar', 16)} ${t('makeSchedule')}</button><button class="btn btn-primary btn-sm" data-act="add-session">${icon('plus', 16)} ${t('addSession')}</button>` : ''}
   </div>`;
 }
 
@@ -72,7 +72,7 @@ function weekView(anchor, sessions) {
         const w = 100 / n;
         return html`<a href="#" class="ev c-${roomColor(e.room)}" data-act="session" data-room="${e.room.id}" data-id="${e.id}"
           style="top:${top}px;height:${h}px;left:calc(${e._lane * w}% + 3px);right:auto;width:calc(${w}% - 6px)">
-          <b>${e.room.subjectName}</b>${e.start} – ${e.end}<br>${e.location || ''}</a>`;
+          <b>${e.room.subjectName}</b>${e.start} – ${e.end}<br>${placeOf(e)}</a>`;
       })}
     </div>`;
   };
@@ -81,7 +81,7 @@ function weekView(anchor, sessions) {
     if (!evs.length) return '';
     return html`<div class="li"><div class="date-box"><b>${t('dowShort')[i]}</b><small>${fmtDM(d)}</small></div>
       <div class="grow">${evs.map((e) => html`<a href="#" class="chip-ev c-${roomColor(e.room)}" style="font-size:12.5px;height:auto;padding:6px 8px;border-radius:8px;background:var(--cb);white-space:normal" data-act="session" data-room="${e.room.id}" data-id="${e.id}">
-        ${e.start}–${e.end} · ${e.room.subjectName}${e.location ? ' · ' + e.location : ''}</a>`)}</div></div>`;
+        ${e.start}–${e.end} · ${e.room.subjectName}${placeOf(e) ? ' · ' + placeOf(e) : ''}</a>`)}</div></div>`;
   });
   const hasAgenda = agenda.some(Boolean);
   return html`<div class="cal-scroll"><div class="cal-week">

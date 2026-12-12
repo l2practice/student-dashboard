@@ -3,7 +3,7 @@ import { api } from '../data/index.js';
 import { ctx, loadCtx, feed, liveRooms, byNewest, bySession } from '../ctx.js';
 import { state, isLecturer, isStudent, isAdmin } from '../state.js';
 import { t, lang } from '../i18n.js';
-import { html, icon, raw, roomColor, statusPill, empty, on, fmtD, fmtDM, relTime, today, addDays, dowIdx, avatar } from '../ui.js';
+import { html, icon, raw, roomColor, statusPill, empty, on, fmtD, fmtDM, relTime, today, addDays, dowIdx, avatar, placeOf } from '../ui.js';
 import { calToolbar, bindCalToolbar, calendarView, legend } from './calendar.js';
 import { openSession } from './room.js';
 import { loadInbox, inboxCard, bindInboxCard } from './inbox.js';
@@ -18,7 +18,7 @@ const subjCard = (r, extra = '') => html`<a class="subj-card c-${roomColor(r)}" 
 const sessionRow = (s) => html`<a class="li" href="#" data-act="session" data-room="${s.room.id}" data-id="${s.id}">
   <div class="date-box"><b>${t('dowShort')[dowIdx(s.date)]}</b><small>${fmtDM(s.date)}</small></div>
   <span class="subj-ic sm c-${roomColor(s.room)}">${icon('book', 16)}</span>
-  <div class="grow"><b>${s.room.subjectName}</b><div class="meta"><span>${icon('clock', 13)} ${s.start} – ${s.end}</span><span>${icon(s.mode === 'online' ? 'monitor' : 'pin', 13)} ${s.location || t('mode_' + (s.mode || 'onsite'))}</span></div></div></a>`;
+  <div class="grow"><b>${s.room.subjectName}</b><div class="meta"><span>${icon('clock', 13)} ${s.start} – ${s.end}</span><span>${icon(s.mode === 'online' ? 'monitor' : 'pin', 13)} ${placeOf(s) || t('mode_' + (s.mode || 'onsite'))}</span></div></div></a>`;
 
 const annRow = (a) => html`<a class="li" href="#/room/${a.room.id}/announcements">
   ${Date.now() - a.createdAt < 3 * 864e5 ? html`<span class="unread"></span>` : html`<span class="subj-ic sm c-orange">${icon('megaphone', 15)}</span>`}

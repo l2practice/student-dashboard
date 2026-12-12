@@ -227,6 +227,7 @@ function backupAll() {
     ['Users', fsList_('users')],
     ['Courses', fsList_('courses')],
     ['CourseStudents', fsGroup_('students')],
+    ['RoomStudents', fsGroup_('roster')],
     ['Rooms', fsList_('rooms')],
     ['Announcements', fsGroup_('announcements')],
     ['Sessions', fsGroup_('sessions')],

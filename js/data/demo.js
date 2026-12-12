@@ -81,7 +81,11 @@ export function listRooms(opts = {}) {
   let list = Object.entries(db.rooms).map(([id, r]) => ({ id, ...r }));
   if (opts.courseId) list = list.filter((r) => r.courseId === opts.courseId);
   if (opts.lecturer) list = list.filter((r) => (r.lecturerEmails || []).includes(lower(opts.lecturer)));
-  if (opts.courseIds) list = list.filter((r) => opts.courseIds.includes(r.courseId));
+  if (opts.student) {
+    const me = lower(opts.student);
+    list = list.filter((r) => (r.extraStudentEmails || []).includes(me)
+      || ((opts.courseIds || []).includes(r.courseId) && !(r.removedStudentEmails || []).includes(me)));
+  } else if (opts.courseIds) list = list.filter((r) => opts.courseIds.includes(r.courseId));
   return wait(list);
 }
 export const getRoom = (id) => wait(db.rooms[id] ? { id, ...db.rooms[id] } : null);
@@ -97,6 +101,29 @@ function syncCourseLecturers(courseId) {
 }
 export async function updateRoomInfo(id, data) { db.rooms[id] = { ...db.rooms[id], ...data }; persist(); }
 
+// ---------------- Danh sách SV riêng của môn ----------------
+const roster = (roomId) => ((db.roster ||= {})[roomId] ||= {});
+export const listRoomRoster = (roomId) => wait(Object.entries(roster(roomId)).map(([id, s]) => ({ id, ...s })));
+export async function addRoomStudent(room, s, { inCourse }) {
+  const email = lower(s.email), r = db.rooms[room.id];
+  r.removedStudentEmails = (r.removedStudentEmails || []).filter((e) => e !== email);
+  if (!inCourse) {
+    const base = { email, name: s.name, studentId: s.studentId, className: s.className || '' };
+    db.users[email] ||= { ...base, role: 'student', courseIds: [], createdBy: state.profile.email };
+    roster(room.id)[email] = { ...base, addedBy: state.profile.email, addedAt: Date.now() };
+    r.extraStudentEmails = [...new Set([...(r.extraStudentEmails || []), email])];
+  }
+  Object.assign(room, { removedStudentEmails: r.removedStudentEmails, extraStudentEmails: r.extraStudentEmails });
+  persist();
+}
+export async function removeRoomStudent(room, email, { extra }) {
+  const r = db.rooms[room.id];
+  if (extra) { delete roster(room.id)[email]; r.extraStudentEmails = (r.extraStudentEmails || []).filter((e) => e !== email); }
+  else r.removedStudentEmails = [...new Set([...(r.removedStudentEmails || []), email])];
+  Object.assign(room, { removedStudentEmails: r.removedStudentEmails, extraStudentEmails: r.extraStudentEmails });
+  persist();
+}
+
 // ---------------- Items ----------------
 const bucket = (roomId, kind) => ((db.items[roomId] ||= {})[kind] ||= {});
 export const listItems = (roomId, kind) => wait(Object.entries(bucket(roomId, kind)).map(([id, x]) => ({ id, ...x })));
@@ -105,6 +132,7 @@ export async function addItem(roomId, kind, data) {
   bucket(roomId, kind)[id] = { ...data, roomId, authorEmail: p.email, authorName: p.name, createdAt: Date.now() };
   persist(); return id;
 }
+export async function addItems(roomId, kind, list) { for (const d of list) await addItem(roomId, kind, d); return list.length; }
 export async function updateItem(roomId, kind, id, data) { Object.assign(bucket(roomId, kind)[id], data, { updatedAt: Date.now() }); persist(); }
 export async function deleteItem(roomId, kind, id) { delete bucket(roomId, kind)[id]; persist(); }
 export async function deleteQuestion(roomId, qid) { delete bucket(roomId, 'questions')[qid]; delete db.replies[`${roomId}/${qid}`]; persist(); }
