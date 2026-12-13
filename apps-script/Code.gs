@@ -6,6 +6,7 @@
  * 2) Tải tài liệu lên Google Drive (GV phụ trách hoặc admin).
  * 3) Sao lưu toàn bộ Firestore sang Google Sheet này (thủ công + hằng ngày).
  * 4) Nhập tài khoản GV/SV từ tab GiangVien/SinhVien của Sheet này lên Firestore (menu Learning Dashboard).
+ * 6) Lịch học dạng link đăng ký (.ics) để Google Calendar / Apple Calendar tự cập nhật theo app (doGet ?ics=…).
  * 5) Đăng nhập bằng mật khẩu: tạo đăng nhập Email/Password với mật khẩu mặc định (knn2026) cho mọi tài khoản;
  *    tra MSSV → email khi đăng nhập (chỉ trả email khi MSSV + mật khẩu đúng).
  *
@@ -30,7 +31,14 @@ const prop_ = (k, d) => PropertiesService.getScriptProperties().getProperty(k) |
 const appUrl_ = () => { const u = prop_('APP_URL', 'https://l2practice.github.io/student-dashboard/'); return u.endsWith('/') ? u : u + '/'; };
 
 // ============================ Web App ============================
-function doGet() { return json_({ ok: true, service: 'Learning Dashboard backend' }); }
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  if (p.ics) {
+    try { return ContentService.createTextOutput(icsFeed_(p.u, p.k)).setMimeType(ContentService.MimeType.ICAL); }
+    catch (err) { console.error(err); return ContentService.createTextOutput('ERROR: ' + (err && err.message || err)).setMimeType(ContentService.MimeType.TEXT); }
+  }
+  return json_({ ok: true, service: 'Learning Dashboard backend' });
+}
 
 function doPost(e) {
   try {
@@ -56,6 +64,7 @@ function doPost(e) {
         if (user.role !== 'admin') throw new Error('Chỉ GV admin được xóa sinh viên');
         out = deleteStudentAuth_(req.email); break;
       case 'ping': out = { email: email, role: user.role }; break;
+      case 'icsLink': out = { token: icsToken_(email, user) }; break;
       case 'testMail':
         if (user.role !== 'admin') throw new Error('Chỉ admin được gửi email thử');
         out = testMail_(email, user); break;
@@ -388,6 +397,96 @@ function notifyInboxShare_(email, user, req) {
 }
 
 /** Nút "Kiểm tra email" (Cài đặt): gửi một email thử cho admin đang bấm và báo cấu hình liên quan. */
+// ---------------- Lịch học dạng đăng ký (.ics) ----------------
+// Link riêng cho từng người: ?ics=1&u=<email>&k=<mã>. Mã = HMAC(email, ICS_SECRET) nên không đoán được; đổi
+// hồ sơ users/{email}.icsVersion (tăng 1) để vô hiệu link cũ. ICS_SECRET tự tạo lần đầu và lưu trong Script Properties.
+function icsSecret_() {
+  const props = PropertiesService.getScriptProperties();
+  let s = props.getProperty('ICS_SECRET');
+  if (!s) { s = Utilities.getUuid() + Utilities.getUuid(); props.setProperty('ICS_SECRET', s); }
+  return s;
+}
+function icsToken_(email, user) {
+  const sig = Utilities.computeHmacSha256Signature(email + ':' + (user.icsVersion || 0), icsSecret_());
+  return Utilities.base64EncodeWebSafe(sig).replace(/=+$/, '').slice(0, 32);
+}
+
+function icsFeed_(u, k) {
+  const email = String(u || '').trim().toLowerCase();
+  if (!EMAIL_RE_.test(email) || !k) throw new Error('Link lịch không hợp lệ');
+  const cache = CacheService.getScriptCache();
+  const key = 'ics_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, email + k));
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const user = fsGet_('users/' + email);
+  if (!user || !user.role || icsToken_(email, user) !== k) throw new Error('Link lịch không hợp lệ hoặc đã bị thu hồi');
+  const rooms = icsRooms_(email, user);
+  const byId = {};
+  rooms.forEach((r) => { byId[r._path.split('/')[1]] = r; });
+  // Lấy buổi học của mọi phòng bằng một truy vấn nhóm, giữ các buổi từ 60 ngày trước trở đi.
+  const from = Utilities.formatDate(new Date(Date.now() - 60 * 864e5), 'Asia/Ho_Chi_Minh', 'yyyy-MM-dd');
+  const sessions = fsGroup_('sessions').filter((x) => {
+    const rid = x._path.split('/')[1];
+    return byId[rid] && x.date >= from;
+  }).map((x) => Object.assign(x, { _room: byId[x._path.split('/')[1]], _id: x._path.split('/')[3] }));
+  const text = icsText_(sessions, 'Lịch học – ' + (user.name || email));
+  if (text.length < 90000) cache.put(key, text, 900); // 15 phút
+  return text;
+}
+
+/** Phòng của người dùng: SV theo khóa (+ môn được GV thêm riêng, − môn bị gỡ); GV theo phân công; admin mọi khóa chưa kết thúc. */
+function icsRooms_(email, user) {
+  if (user.role === 'lecturer') return fsRoomsOfLecturer_(email);
+  const all = fsList_('rooms');
+  if (user.role === 'admin') {
+    const ended = {};
+    fsList_('courses').forEach((c) => { if (c.status === 'ended') ended[c._path.split('/')[1]] = 1; });
+    return all.filter((r) => !ended[r.courseId]);
+  }
+  const mine = user.courseIds || [];
+  return all.filter((r) => {
+    if ((r.removedStudentEmails || []).indexOf(email) >= 0) return false;
+    return mine.indexOf(r.courseId) >= 0 || (r.extraStudentEmails || []).indexOf(email) >= 0;
+  });
+}
+
+function icsStamp_(date, time) {
+  const d = String(date).split('-').map(Number), t = String(time || '00:00').split(':').map(Number);
+  const x = new Date(Date.UTC(d[0], d[1] - 1, d[2], t[0] - 7, t[1])); // giờ Việt Nam (UTC+7) → UTC
+  return Utilities.formatDate(x, 'UTC', "yyyyMMdd'T'HHmmss'Z'");
+}
+const icsEsc_ = (v) => String(v == null ? '' : v).replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+function icsFold_(line) {
+  const bytes = (c) => unescape(encodeURIComponent(c)).length;
+  const out = []; let cur = '', len = 0;
+  for (const ch of line) {
+    const n = bytes(ch);
+    if (len + n > (out.length ? 74 : 75)) { out.push(cur); cur = ''; len = 0; }
+    cur += ch; len += n;
+  }
+  out.push(cur);
+  return out.join('\r\n ');
+}
+function icsText_(sessions, calName) {
+  const now = Utilities.formatDate(new Date(), 'UTC', "yyyyMMdd'T'HHmmss'Z'");
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//DNU//Learning Dashboard//VI', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'X-WR-CALNAME:' + icsEsc_(calName), 'X-WR-TIMEZONE:Asia/Ho_Chi_Minh', 'REFRESH-INTERVAL;VALUE=DURATION:PT6H', 'X-PUBLISHED-TTL:PT6H'];
+  sessions.forEach((s) => {
+    const r = s._room, rid = r._path.split('/')[1];
+    const url = appUrl_() + '#/room/' + encodeURIComponent(rid) + '/overview';
+    const lect = (r.lecturers || []).map((l) => l.name).join(', ');
+    const where = [s.campus, s.location].filter(Boolean).join(' – ') || (s.mode === 'online' ? (s.link || 'Online') : '');
+    const desc = [s.topic && 'Nội dung: ' + s.topic, lect && 'Giảng viên: ' + lect, s.link && 'Link học: ' + s.link, 'Learning Dashboard: ' + url].filter(Boolean).join('\n');
+    lines.push('BEGIN:VEVENT', 'UID:' + rid + '-' + s._id + '@learning-dashboard', 'DTSTAMP:' + now,
+      'DTSTART:' + icsStamp_(s.date, s.start), 'DTEND:' + icsStamp_(s.date, s.end || s.start),
+      'SUMMARY:' + icsEsc_(r.subjectName), 'DESCRIPTION:' + icsEsc_(desc));
+    if (where) lines.push('LOCATION:' + icsEsc_(where));
+    lines.push('URL:' + url, 'END:VEVENT');
+  });
+  lines.push('END:VCALENDAR');
+  return lines.map(icsFold_).join('\r\n') + '\r\n';
+}
+
 function testMail_(email, user) {
   const sender = runnerEmail_();
   const admins = adminEmails_();
