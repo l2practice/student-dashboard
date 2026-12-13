@@ -134,10 +134,14 @@ export async function importStudents(courseId, rows) {
   return rows.length;
 }
 export async function removeStudent(courseId, email) {
+  // Hồ sơ users/{email} có thể đã bị xóa trước đó (còn sót bản ghi trong khóa): khi đó chỉ gỡ bản ghi khóa.
+  const [user, rec] = await Promise.all([getDoc(doc(db, 'users', email)), getDoc(doc(db, 'courses', courseId, 'students', email))]);
   const batch = writeBatch(db);
-  batch.delete(doc(db, 'courses', courseId, 'students', email));
-  batch.update(doc(db, 'users', email), { courseIds: arrayRemove(courseId) });
-  batch.update(doc(db, 'courses', courseId), { studentCount: increment(-1) });
+  if (rec.exists()) {
+    batch.delete(rec.ref);
+    batch.update(doc(db, 'courses', courseId), { studentCount: increment(-1) });
+  }
+  if (user.exists()) batch.update(user.ref, { courseIds: arrayRemove(courseId) });
   await batch.commit();
 }
 /**
@@ -152,7 +156,9 @@ export async function deleteStudent(email) {
   const [extra, removed, enrolled] = await Promise.all([
     all(query(rooms, where('extraStudentEmails', 'array-contains', email))),
     all(query(rooms, where('removedStudentEmails', 'array-contains', email))),
-    Promise.all((u?.courseIds || []).map((c) => getDoc(doc(db, 'courses', c, 'students', email)))),
+    // Dò mọi khóa chứ không chỉ courseIds trong hồ sơ: courseIds có thể lệch với danh sách của khóa,
+    // để sót bản ghi thì SV đã xóa vẫn hiện lại trong khóa.
+    getDocs(collection(db, 'courses')).then((cs) => Promise.all(cs.docs.map((c) => getDoc(doc(db, 'courses', c.id, 'students', email))))),
   ]);
   const batch = writeBatch(db);
   for (const s of enrolled.filter((x) => x.exists())) {
