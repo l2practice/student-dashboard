@@ -676,23 +676,72 @@ function bulkLecturersForm(done) {
   });
 }
 
+/**
+ * Quản lý lớp: các lớp = nhóm SV cùng (mã lớp, tên lớp). Đổi mã/tên một lớp → cập nhật mọi SV của lớp đó
+ * (hồ sơ và danh sách trong khóa). Một khóa có thể có nhiều lớp.
+ */
+function classesForm(users, done) {
+  const groups = new Map();
+  for (const u of users) {
+    const k = `${u.classCode || ''}\u0001${u.className || ''}`;
+    if (!groups.has(k)) groups.set(k, { classCode: u.classCode || '', className: u.className || '', users: [] });
+    groups.get(k).users.push(u);
+  }
+  const list = [...groups.values()].sort((a, b) => (a.classCode || a.className).localeCompare(b.classCode || b.className, 'vi'));
+  return openModal({
+    title: t('manageClasses'), wide: true, iconName: 'users', submitLabel: t('save'),
+    body: html`<p class="muted small" style="margin-top:0">${t('classesHint')}</p>
+      ${list.length ? html`<div class="table-wrap"><table class="tbl"><thead><tr><th>${t('classCode')}</th><th>${t('className')}</th><th>${t('students')}</th><th>${t('courseLabel')}</th><th></th></tr></thead><tbody>
+        ${list.map((g, i) => html`<tr><td><input class="input" data-code="${i}" value="${g.classCode}" style="min-width:120px"></td>
+          <td><input class="input" data-name="${i}" value="${g.className}" style="min-width:220px"></td>
+          <td class="num">${g.users.length}</td>
+          <td class="small">${[...new Set(g.users.flatMap((u) => u.courseIds || []))].map((c) => ctx.courseById[c]?.code || c).join(', ')}</td>
+          <td><button type="button" class="btn btn-sm" data-same="${i}" title="${t('classUseCode')}">${t('classUseCode')}</button></td></tr>`)}
+      </tbody></table></div>
+      <button type="button" class="btn btn-sm mt" data-all-same>${t('classAllUseCode')}</button>` : empty()}`,
+    onMount: (f) => {
+      f.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-same]');
+        if (b) { const c = f.querySelector(`[data-code="${b.dataset.same}"]`).value.trim(); if (c) f.querySelector(`[data-name="${b.dataset.same}"]`).value = c; }
+        if (e.target.closest('[data-all-same]')) list.forEach((g, i) => { const c = f.querySelector(`[data-code="${i}"]`).value.trim(); if (c) f.querySelector(`[data-name="${i}"]`).value = c; });
+      });
+    },
+    onSubmit: async (f) => {
+      const jobs = [];
+      list.forEach((g, i) => {
+        const classCode = f.querySelector(`[data-code="${i}"]`).value.trim(), className = f.querySelector(`[data-name="${i}"]`).value.trim();
+        if (classCode === g.classCode && className === g.className) return;
+        for (const u of g.users) jobs.push(() => api.updateStudent(u.email, u.courseIds || [], { classCode, className }));
+      });
+      if (!jobs.length) return;
+      const errors = await runWithProgress(f, jobs, (job) => job(), { label: t('saving') });
+      if (errors.length) toast(`${t('bulkFailed', { n: errors.length })}: ${errors[0].error.message}`, 'err');
+      else toast(t('saved'));
+      await done();
+    },
+  });
+}
+
 // ================= Sinh viên =================
 export async function studentsPage(view) {
   await loadCtx(true);
   let users = [];
   const reload = async () => { users = (await api.listUsers({ role: 'student' })).sort((a, b) => String(a.studentId).localeCompare(String(b.studentId))); };
   await reload();
-  let q = '', course = '', page = 0;
+  let q = '', course = '', cls = '', page = 0;
   const PER = 50;
   const draw = () => {
     const s = q.toLowerCase();
-    const list = users.filter((u) => (!course || (u.courseIds || []).includes(course)) && (!s || `${u.studentId} ${u.name} ${shownEmail(u.email)} ${u.phone || ''} ${u.classCode || ''} ${u.className || ''} ${u.major || ''}`.toLowerCase().includes(s)));
+    const classes = [...new Set(users.filter((u) => !course || (u.courseIds || []).includes(course)).map((u) => u.className || ''))].sort((a, b) => a.localeCompare(b, 'vi'));
+    if (cls && !classes.includes(cls)) cls = '';
+    const list = users.filter((u) => (!course || (u.courseIds || []).includes(course)) && (!cls || (u.className || '') === cls) && (!s || `${u.studentId} ${u.name} ${shownEmail(u.email)} ${u.phone || ''} ${u.classCode || ''} ${u.className || ''} ${u.major || ''}`.toLowerCase().includes(s)));
     const pages = Math.max(1, Math.ceil(list.length / PER)); page = Math.min(page, pages - 1);
     view.innerHTML = String(html`${crumbs(t('navGroupAdmin'), t('nav_students'))}
-      ${head(t('allStudents'), `${t('total')}: ${list.length}`, html`${pendingButton(users)}<a class="btn btn-primary" href="#/import">${icon('upload', 16)} ${t('importStudents')}</a>`)}
+      ${head(t('allStudents'), `${t('total')}: ${list.length}`, html`${pendingButton(users)}<button class="btn" data-act="classes">${icon('users', 16)} ${t('manageClasses')}</button><a class="btn btn-primary" href="#/import">${icon('upload', 16)} ${t('importStudents')}</a>`)}
       <div class="card"><div class="row wrap" style="margin-bottom:12px">
         <div class="searchbox grow" style="max-width:340px">${icon('search', 16)}<input class="input" data-q value="${q}" placeholder="${t('studentId')}, ${t('fullName')}, Email…"></div>
-        <select class="input" style="width:auto" data-course><option value="">${t('courseLabel')}: ${t('all')}</option>${ctx.courses.map((c) => html`<option value="${c.id}" ${course === c.id ? raw('selected') : ''}>${c.name}</option>`)}</select></div>
+        <select class="input" style="width:auto" data-course><option value="">${t('courseLabel')}: ${t('all')}</option>${ctx.courses.map((c) => html`<option value="${c.id}" ${course === c.id ? raw('selected') : ''}>${c.name}</option>`)}</select>
+        ${classes.length > 1 ? html`<select class="input" style="width:auto" data-cls><option value="">${t('className')}: ${t('all')}</option>${classes.map((c) => html`<option value="${c}" ${cls === c ? raw('selected') : ''}>${c || '—'}</option>`)}</select>` : ''}</div>
       ${list.length ? html`<div class="table-wrap"><table class="tbl cards"><thead><tr><th>STT</th><th>${t('studentId')}</th><th>${t('fullName')}</th><th>${t('dob')}</th><th>Email</th><th>${t('phone')}</th><th>${t('className')}</th><th>${t('enrolledCourses')}</th><th class="acts"></th></tr></thead><tbody>
         ${list.slice(page * PER, page * PER + PER).map((u, i) => html`<tr><td class="num" data-l="STT">${page * PER + i + 1}</td><td data-l="${t('studentId')}">${u.studentId}</td><td data-l="${t('fullName')}"><b>${u.name}</b></td><td data-l="${t('dob')}">${fmtD(u.dob)}</td>
           <td data-l="Email" class="muted">${emailCell(u.email)}</td><td data-l="${t('phone')}">${u.phone || ''}</td><td data-l="${t('className')}">${u.className || ''}</td>
@@ -703,7 +752,11 @@ export async function studentsPage(view) {
   };
   draw();
   view.addEventListener('input', (e) => { if (e.target.matches('[data-q]')) { q = e.target.value; page = 0; draw(); const n = view.querySelector('[data-q]'); n.focus(); n.setSelectionRange(q.length, q.length); } });
-  view.addEventListener('change', (e) => { if (e.target.matches('[data-course]')) { course = e.target.value; page = 0; draw(); } });
+  view.addEventListener('change', (e) => {
+    if (e.target.matches('[data-course]')) { course = e.target.value; page = 0; draw(); }
+    if (e.target.matches('[data-cls]')) { cls = e.target.value; page = 0; draw(); }
+  });
+  on(view, 'click', '[data-act=classes]', () => classesForm(users, async () => { await reload(); invalidate(); draw(); }));
   on(view, 'click', '[data-page]', (e, b) => { page = Number(b.dataset.page); draw(); });
   const refresh = async () => { await reload(); draw(); };
   bindPwButtons(view, refresh);
