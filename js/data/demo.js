@@ -69,14 +69,14 @@ export async function importStudents(courseId, rows) {
   persist(); return rows.length;
 }
 export async function removeStudent(courseId, email) {
-  delete db.students[courseId][email];
+  delete db.students[courseId]?.[email];
   if (db.users[email]) db.users[email].courseIds = (db.users[email].courseIds || []).filter((c) => c !== courseId);
   db.courses[courseId].studentCount = Object.keys(db.students[courseId]).length;
   persist();
 }
 export async function deleteStudent(email) {
   email = lower(email);
-  for (const c of db.users[email]?.courseIds || []) {
+  for (const c of Object.keys(db.courses)) {
     if (!db.students[c]?.[email]) continue;
     delete db.students[c][email];
     db.courses[c].studentCount = Object.keys(db.students[c]).length;
