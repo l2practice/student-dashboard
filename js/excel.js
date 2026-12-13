@@ -118,6 +118,36 @@ export async function parseStudentFile(file) {
   return { rows, missingCols, extras: EXTRA_FIELDS.filter((f) => map[f]), splitName };
 }
 
+/**
+ * Đọc bảng đơn giản từ sheet đầu tiên: tìm dòng tiêu đề trong 10 dòng đầu (khớp ≥ 2 cột theo headers)
+ * → { map: { field: cột }, rows: [{ _row, field: chuỗi }] } (bỏ dòng trống).
+ */
+export async function readTable(file, headers) {
+  const ExcelJS = await loadExcelJS();
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await file.arrayBuffer());
+  const ws = wb.worksheets.find((w) => w.rowCount > 0) || wb.worksheets[0];
+  if (!ws) return { map: {}, rows: [] };
+  let headerRow = 0, map = {};
+  for (let r = 1; r <= Math.min(10, ws.rowCount); r++) {
+    const m = {};
+    ws.getRow(r).eachCell((c, col) => {
+      const k = norm(cellText(c.value));
+      for (const [field, keys] of Object.entries(headers)) if (!m[field] && keys.includes(k)) m[field] = col;
+    });
+    if (Object.keys(m).length >= 2) { headerRow = r; map = m; break; }
+  }
+  const rows = [];
+  if (!headerRow) return { map, rows };
+  for (let r = headerRow + 1; r <= ws.rowCount; r++) {
+    const row = ws.getRow(r);
+    const rec = { _row: r };
+    for (const [f, col] of Object.entries(map)) rec[f] = cellText(row.getCell(col).value).trim();
+    if (Object.keys(map).some((f) => rec[f])) rows.push(rec);
+  }
+  return { map, rows };
+}
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** Địa chỉ thay thế cho SV chưa có email (tên miền .invalid: không bao giờ gửi được thư tới). */
 export function placeholderEmail(studentId) {
