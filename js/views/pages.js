@@ -1,5 +1,6 @@
 // Trang dùng chung cho sinh viên & giảng viên: Dashboard, Môn học, Lịch, Thông báo, Hỏi đáp.
-import { api } from '../data/index.js';
+import { api, gas, gasReady } from '../data/index.js';
+import { GAS_URL } from '../config.js';
 import { ctx, loadCtx, feed, liveRooms, byNewest, bySession } from '../ctx.js';
 import { state, isLecturer, isStudent, isAdmin } from '../state.js';
 import { t, lang } from '../i18n.js';
@@ -215,11 +216,33 @@ function exportCalendar(rooms, sessions) {
   const withS = rooms.filter((r) => sessions.some((s) => s.room.id === r.id));
   return openModal({
     title: t('addToCalendar'), iconName: 'calendar', submitLabel: t('downloadIcs'),
-    body: html`<label class="field"><span>${t('subjectName')}</span><select name="room">
+    body: html`<div class="card" style="box-shadow:none;background:#f7fbf8;padding:14px;margin-bottom:16px">
+        <b>${t('icsSubTitle')}</b><p class="muted small" style="margin:4px 0 10px">${t('icsSubSub')}</p>
+        ${gasReady() ? html`<div data-sub><button type="button" class="btn btn-primary btn-sm" data-x="sub">${icon('link', 15)} ${t('icsSubGet')}</button></div>`
+          : html`<p class="muted small">${t('icsSubDemo')}</p>`}</div>
+      <b class="small">${t('icsOnceTitle')}</b>
+      <label class="field" style="margin-top:8px"><span>${t('subjectName')}</span><select name="room">
         <option value="">${t('allSubjects')} (${withS.length})</option>
         ${withS.map((r) => html`<option value="${r.id}" ${calState.room === r.id ? raw('selected') : ''}>${r.subjectName}</option>`)}</select></label>
       <label class="check"><input type="checkbox" name="future" checked> ${t('icsFutureOnly')}</label>
       <div class="notice small mt" style="display:block">${raw(t('icsHelp'))}</div>`,
+    onMount: (f) => f.querySelector('[data-x=sub]')?.addEventListener('click', async (e) => {
+      const b = e.currentTarget; b.disabled = true;
+      try {
+        const { token } = await gas('icsLink');
+        const url = `${GAS_URL}?ics=1&u=${encodeURIComponent(state.profile.email)}&k=${encodeURIComponent(token)}`;
+        f.querySelector('[data-sub]').innerHTML = String(html`<div class="row" style="gap:6px"><input class="input grow" readonly value="${url}" data-url style="font-size:12px">
+            <button type="button" class="btn btn-sm" data-x="copy">${icon('copy', 15)} ${t('copy')}</button></div>
+          <div class="row wrap mt" style="gap:8px">
+            <a class="btn btn-sm btn-primary" target="_blank" rel="noopener" href="https://calendar.google.com/calendar/r?cid=${encodeURIComponent(url)}">${icon('calendar', 15)} ${t('icsOpenGoogle')}</a>
+            <a class="btn btn-sm" href="${url.replace(/^https:/, 'webcal:')}">${icon('calendar', 15)} ${t('icsOpenApple')}</a></div>
+          <div class="hint">${raw(t('icsSubHelp'))}</div>`);
+        f.querySelector('[data-x=copy]').addEventListener('click', () => {
+          const i = f.querySelector('[data-url]'); i.select();
+          (navigator.clipboard?.writeText(i.value) || Promise.reject()).then(() => toast(t('copied')), () => document.execCommand('copy') && toast(t('copied')));
+        });
+      } catch (err) { b.disabled = false; toast(err.message, 'err'); }
+    }),
     onSubmit: (f) => {
       const d = formData(f);
       const list = sessions.filter((s) => (!d.room || s.room.id === d.room) && (!d.future || s.date >= today())).sort(bySession);
