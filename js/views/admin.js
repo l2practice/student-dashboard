@@ -11,7 +11,7 @@ import {
 /** Ô email trong bảng: SV chưa có email thì ghi chú thay vì địa chỉ thay thế. */
 const emailCell = (e) => shownEmail(e) || html`<i class="muted">${t('noEmail')}</i>`;
 import { weeklyFields, bindWeekly, readWeekly, weeklyError, applyWeekly } from './weekly.js';
-import { parseStudentFile, validateRows, downloadTemplate, normPhone, EXTRA_FIELDS } from '../excel.js';
+import { parseStudentFile, validateRows, downloadTemplate, normPhone, EXTRA_FIELDS, readTable } from '../excel.js';
 import { openSession } from './room.js';
 
 const crumbs = (...parts) => html`<div class="crumbs">${parts.map((p, i) => html`${i ? icon('chevR', 12) : ''}${Array.isArray(p) ? html`<a href="${p[1]}">${p[0]}</a>` : html`<span>${p}</span>`}`)}</div>`;
@@ -424,7 +424,7 @@ export async function lecturersPage(view) {
   const draw = () => {
     view.innerHTML = String(html`${crumbs(t('navGroupAdmin'), t('nav_lecturers'))}
       ${head(t('lecturerList'), lang === 'vi' ? 'Tài khoản giảng viên và GV admin (đăng nhập bằng email này)' : 'Lecturer and admin accounts (sign in with this email)',
-        html`${pendingButton(users)}<button class="btn btn-primary" data-act="add">${icon('plus', 16)} ${t('addLecturer')}</button>`)}
+        html`${pendingButton(users)}<button class="btn" data-act="bulk">${icon('upload', 16)} ${t('bulkLecturers')}</button><button class="btn btn-primary" data-act="add">${icon('plus', 16)} ${t('addLecturer')}</button>`)}
       <div class="card">${users.length ? html`<div class="table-wrap"><table class="tbl cards"><thead><tr><th>STT</th><th>${t('fullName')}</th><th>Email</th><th>${t('roleLabel')}</th><th>${t('assignedRooms')}</th><th class="acts">${t('actions')}</th></tr></thead><tbody>
         ${users.map((u, i) => { const rs = ctx.rooms.filter((r) => (r.lecturerEmails || []).includes(u.email)); return html`<tr><td class="num" data-l="STT">${i + 1}</td>
           <td data-l="${t('fullName')}"><div class="row">${avatar(u.name, 'sm')}<div><b>${u.name}</b><div class="muted xs">${u.title || ''}</div></div></div></td>
@@ -459,6 +459,7 @@ export async function lecturersPage(view) {
   bindPwButtons(view, load);
   bindPendingButton(view, () => users, load);
   on(view, 'click', '[data-act=add]', () => form());
+  on(view, 'click', '[data-act=bulk]', () => bulkLecturersForm(load));
   on(view, 'click', '[data-act=edit]', (e, b) => form(users.find((u) => u.email === b.dataset.id)));
   on(view, 'click', '[data-act=del]', async (e, b) => {
     const u = users.find((x) => x.email === b.dataset.id);
@@ -467,6 +468,88 @@ export async function lecturersPage(view) {
     try { await api.deleteUser(u.email); toast(t('deleted')); load(); } catch (err) { showError(err); }
   });
   await load();
+}
+
+/**
+ * Danh sách GV dán từ Excel/gõ tay: mỗi dòng gồm họ tên, email, đơn vị/chức danh (cách nhau bằng Tab hoặc |,
+ * thứ tự cột tùy ý — ô có @ là email, ô đầu tiên còn lại là họ tên, phần còn lại là đơn vị). Dòng không có email bị bỏ qua
+ * (vd. dòng tiêu đề). Trùng email trong danh sách: giữ dòng đầu.
+ */
+export function parseLecturerLines(text) {
+  const seen = new Set();
+  return String(text || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
+    const cells = line.split(/\t|\|/).map((x) => x.trim()).filter(Boolean);
+    const at = cells.findIndex((c) => c.includes('@'));
+    if (at < 0) return null;
+    const rest = cells.filter((c, i) => i !== at && !/^\d+[.)]?$/.test(c)); // bỏ cột STT
+    return { email: cells[at].toLowerCase().replace(/^mailto:/, ''), name: (rest[0] || '').replace(/^\d+[.)]\s+/, ''), title: rest.slice(1).join(', ') };
+  }).filter((x) => x && !seen.has(x.email) && seen.add(x.email));
+}
+
+const LECTURER_HEADERS = {
+  name: ['hoten', 'hovaten', 'fullname', 'name', 'hotengiangvien', 'giangvien', 'tengiangvien'],
+  lastName: ['ho', 'hodem', 'holot'],
+  firstName: ['ten'],
+  email: ['email', 'mail', 'diachiemail', 'thudientu'],
+  title: ['donvi', 'chucdanh', 'hochamhocvi', 'hocvi', 'bomon', 'khoa', 'title', 'department', 'donvichucdanh'],
+};
+/** Đọc file Excel danh sách GV → các dòng "họ tên | email | đơn vị" để đưa vào ô danh sách. */
+async function lecturerFileToLines(file) {
+  const { rows, map } = await readTable(file, LECTURER_HEADERS);
+  if (!map.email) throw new Error(lang === 'vi' ? 'Không tìm thấy cột Email trong file' : 'No Email column found');
+  return rows.map((r) => {
+    const name = r.name || (map.firstName && !map.lastName ? r.firstName : [r.lastName, r.firstName].filter(Boolean).join(' '));
+    return [name, r.email, r.title].map((x) => String(x || '').replace(/[|\t]/g, ' ').replace(/\s+/g, ' ').trim()).join(' | ');
+  }).join('\n');
+}
+
+function bulkLecturersForm(done) {
+  let existing = new Map();
+  Promise.all(['student', 'lecturer', 'admin'].map((role) => api.listUsers({ role })))
+    .then((all) => { existing = new Map(all.flat().map((u) => [u.email, u])); document.querySelector('.modal [name=lines]')?.dispatchEvent(new Event('input', { bubbles: true })); })
+    .catch(showError);
+  const check = (x) => {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x.email)) return ['err', t('err_email')];
+    if (!x.name) return ['err', t('err_missing', { f: t('fullName') })];
+    const u = existing.get(x.email);
+    if (u?.role === 'student') return ['err', t('bulkLecIsStudent')];
+    if (u) return ['skip', t('bulkExists')];
+    return ['new', t('bulkNew')];
+  };
+  return openModal({
+    title: t('bulkLecturers'), wide: true, iconName: 'user', submitLabel: t('bulkLecAddBtn'),
+    body: html`<div class="row wrap" style="gap:10px;margin-bottom:10px">
+        <label class="btn btn-sm">${icon('sheet', 15)} ${t('chooseFile')}<input type="file" accept=".xlsx" class="sr-only" data-file></label>
+        <span class="muted small">${t('bulkLecFileHint')}</span></div>
+      <label class="field"><span>${t('bulkLecLines')} <i>*</i></span><textarea name="lines" rows="8" required data-label="${t('bulkLecLines')}" placeholder="${t('bulkLecPh')}"></textarea></label>
+      <div class="hint" style="margin-top:-4px">${t('bulkLecHint')}</div>
+      <label class="field mt"><span>${t('roleLabel')}</span><select name="role">${['lecturer', 'admin'].map((r) => html`<option value="${r}">${t('role_' + r)}</option>`)}</select></label>
+      <div class="mt" data-preview></div>`,
+    onMount: (f) => {
+      const draw = () => {
+        const rows = parseLecturerLines(f.lines.value);
+        f.querySelector('[data-preview]').innerHTML = rows.length ? String(html`<div class="table-wrap" style="max-height:300px;overflow:auto"><table class="tbl"><thead><tr><th>STT</th><th>${t('fullName')}</th><th>Email</th><th>${lang === 'vi' ? 'Đơn vị / chức danh' : 'Department / title'}</th><th></th></tr></thead><tbody>
+          ${rows.map((x, i) => { const [k, msg] = check(x); return html`<tr class="${k === 'err' ? 'err' : ''}"><td class="num">${i + 1}</td><td><b>${x.name}</b></td><td>${x.email}</td><td>${x.title}</td>
+            <td><span class="pill ${k === 'new' ? 'pill-answered' : k === 'skip' ? 'pill-open' : 'pill-err'}">${msg}</span></td></tr>`; })}
+          </tbody></table></div>`) : '';
+      };
+      f.addEventListener('input', draw);
+      f.addEventListener('change', async (e) => {
+        if (!e.target.matches('[data-file]') || !e.target.files[0]) return draw();
+        try { f.lines.value = await lecturerFileToLines(e.target.files[0]); } catch (err) { showError(err); }
+        e.target.value = '';
+        draw();
+      });
+    },
+    onSubmit: async (f) => {
+      const rows = parseLecturerLines(f.lines.value).filter((x) => check(x)[0] === 'new');
+      if (!rows.length) { toast(t('bulkLecNothing'), 'err'); return false; }
+      for (const x of rows) await api.saveUser(x.email, { name: x.name, title: x.title, role: f.role.value });
+      toast(t('bulkLecDone', { n: rows.length }));
+      done();
+      sendPasswords(rows.map((x) => x.email).slice(0, 200)).then((r) => r && done()).catch(showError);
+    },
+  });
 }
 
 // ================= Sinh viên =================
