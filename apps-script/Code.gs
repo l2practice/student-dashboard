@@ -407,6 +407,9 @@ function link_(roomId, qid) { return appUrl_() + '#/room/' + encodeURIComponent(
  * o = { heading, badge, intro, note, blocks: [{ who, title?, body, kind: student|staff|quote }], url, cta }
  */
 function mail_(to, subject, o) {
+  // SV nhập không có email mang địa chỉ thay thế …@noemail.invalid: không gửi tới đó.
+  to = to.filter((e) => !/@noemail\.invalid$/i.test(e));
+  if (!to.length) return;
   MailApp.sendEmail({ to: to.join(','), subject: subject, htmlBody: mailHtml_(o), body: mailText_(o), name: 'Learning Dashboard' });
 }
 function mailHtml_(o) {

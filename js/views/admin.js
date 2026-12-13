@@ -6,10 +6,12 @@ import { t, lang } from '../i18n.js';
 import { DEMO } from '../config.js';
 import {
   html, raw, icon, roomColor, statusPill, empty, on, openModal, confirmBox, formData, toast, showError,
-  fmtD, fmtDM, fmtDT, today, addDays, startOfWeek, dowIdx, PALETTE, avatar, fmtSize, placeOf,
+  fmtD, fmtDM, fmtDT, today, addDays, startOfWeek, dowIdx, PALETTE, avatar, fmtSize, placeOf, shownEmail,
 } from '../ui.js';
+/** Ô email trong bảng: SV chưa có email thì ghi chú thay vì địa chỉ thay thế. */
+const emailCell = (e) => shownEmail(e) || html`<i class="muted">${t('noEmail')}</i>`;
 import { weeklyFields, bindWeekly, readWeekly, weeklyError, applyWeekly } from './weekly.js';
-import { parseStudentFile, validateRows, downloadTemplate, normPhone } from '../excel.js';
+import { parseStudentFile, validateRows, downloadTemplate, normPhone, EXTRA_FIELDS } from '../excel.js';
 import { openSession } from './room.js';
 
 const crumbs = (...parts) => html`<div class="crumbs">${parts.map((p, i) => html`${i ? icon('chevR', 12) : ''}${Array.isArray(p) ? html`<a href="${p[1]}">${p[0]}</a>` : html`<span>${p}</span>`}`)}</div>`;
@@ -477,7 +479,7 @@ export async function studentsPage(view) {
   const PER = 50;
   const draw = () => {
     const s = q.toLowerCase();
-    const list = users.filter((u) => (!course || (u.courseIds || []).includes(course)) && (!s || `${u.studentId} ${u.name} ${u.email} ${u.phone || ''}`.toLowerCase().includes(s)));
+    const list = users.filter((u) => (!course || (u.courseIds || []).includes(course)) && (!s || `${u.studentId} ${u.name} ${shownEmail(u.email)} ${u.phone || ''} ${u.classCode || ''} ${u.className || ''} ${u.major || ''}`.toLowerCase().includes(s)));
     const pages = Math.max(1, Math.ceil(list.length / PER)); page = Math.min(page, pages - 1);
     view.innerHTML = String(html`${crumbs(t('navGroupAdmin'), t('nav_students'))}
       ${head(t('allStudents'), `${t('total')}: ${list.length}`, html`${pendingButton(users)}<a class="btn btn-primary" href="#/import">${icon('upload', 16)} ${t('importStudents')}</a>`)}
@@ -486,7 +488,7 @@ export async function studentsPage(view) {
         <select class="input" style="width:auto" data-course><option value="">${t('courseLabel')}: ${t('all')}</option>${ctx.courses.map((c) => html`<option value="${c.id}" ${course === c.id ? raw('selected') : ''}>${c.name}</option>`)}</select></div>
       ${list.length ? html`<div class="table-wrap"><table class="tbl cards"><thead><tr><th>STT</th><th>${t('studentId')}</th><th>${t('fullName')}</th><th>${t('dob')}</th><th>Email</th><th>${t('phone')}</th><th>${t('className')}</th><th>${t('enrolledCourses')}</th><th class="acts"></th></tr></thead><tbody>
         ${list.slice(page * PER, page * PER + PER).map((u, i) => html`<tr><td class="num" data-l="STT">${page * PER + i + 1}</td><td data-l="${t('studentId')}">${u.studentId}</td><td data-l="${t('fullName')}"><b>${u.name}</b></td><td data-l="${t('dob')}">${fmtD(u.dob)}</td>
-          <td data-l="Email" class="muted">${u.email}</td><td data-l="${t('phone')}">${u.phone || ''}</td><td data-l="${t('className')}">${u.className || ''}</td>
+          <td data-l="Email" class="muted">${emailCell(u.email)}</td><td data-l="${t('phone')}">${u.phone || ''}</td><td data-l="${t('className')}">${u.className || ''}</td>
           <td data-l="${t('enrolledCourses')}">${(u.courseIds || []).map((c) => html`<span class="pill pill-upcoming" style="margin:1px">${ctx.courseById[c]?.code || c}</span>`)}</td>
           <td class="acts">${pwButton(u)}<button class="icon-btn" data-act="edit" data-id="${u.email}" title="${t('edit')}">${icon('edit', 16)}</button><button class="icon-btn danger" data-act="del" data-id="${u.email}" title="${t('deleteStudent')}" aria-label="${t('deleteStudent')}">${icon('trash', 16)}</button></td></tr>`)}
       </tbody></table></div>
@@ -501,7 +503,7 @@ export async function studentsPage(view) {
   bindPendingButton(view, () => users, refresh);
   on(view, 'click', '[data-act=del]', async (e, b) => {
     const u = users.find((x) => x.email === b.dataset.id);
-    const msg = html`<b>${u.name}</b> — ${t('studentId')}: <b>${u.studentId || '—'}</b><br><span class="xs">${u.email}</span><br><br>${t('deleteStudentMsg')}`;
+    const msg = html`<b>${u.name}</b> — ${t('studentId')}: <b>${u.studentId || '—'}</b><br><span class="xs">${shownEmail(u.email)}</span><br><br>${t('deleteStudentMsg')}`;
     if (!(await confirmBox(msg, { title: t('deleteStudentQ'), okLabel: t('deleteStudent'), iconName: 'trash' }))) return;
     b.disabled = true;
     // Xóa tài khoản đăng nhập trước (Apps Script cần hồ sơ còn đó để kiểm tra vai trò). Lỗi ở bước này không chặn
@@ -525,7 +527,9 @@ export async function studentsPage(view) {
         <label class="field"><span>${t('fullName')}</span><input name="name" required value="${u.name || ''}"></label>
         <div class="form-grid"><label class="field"><span>${t('dob')}</span><input type="date" name="dob" value="${u.dob || ''}"></label>
         <label class="field"><span>${t('phone')}</span><input type="tel" name="phone" value="${u.phone || ''}" placeholder="09xxxxxxxx"></label></div>
-        <label class="field"><span>Email</span><input value="${u.email}" readonly></label>
+        <label class="field"><span>Email</span><input value="${shownEmail(u.email)}" placeholder="${t('noEmail')}" readonly></label>
+        <details class="field"${EXTRA_FIELDS.some((f) => u[f]) ? raw(' open') : ''}><summary class="small"><b>${t('moreInfo')}</b></summary>
+          <div class="form-grid" style="margin-top:8px">${EXTRA_FIELDS.map((f) => html`<label class="field"><span>${t(f)}</span><input name="${f}" value="${u[f] || ''}"></label>`)}</div></details>
         <div class="field"><span>${t('enrolledCourses')}</span>${(u.courseIds || []).map((c) => html`<div class="row small">${ctx.courseById[c]?.name || c}<span class="grow"></span><button type="button" class="btn btn-sm btn-ghost-danger" data-rm="${c}">${t('removeFromCourse')}</button></div>`)}</div>`,
       onMount: (f, close) => f.querySelectorAll('[data-rm]').forEach((btn) => btn.addEventListener('click', async () => {
         try { await api.removeStudent(btn.dataset.rm, u.email); u.courseIds = u.courseIds.filter((c) => c !== btn.dataset.rm); toast(t('deleted')); close(false); draw(); } catch (err) { showError(err); }
@@ -535,6 +539,7 @@ export async function studentsPage(view) {
         const phone = normPhone(d.phone);
         if (phone === null) throw new Error(t('err_phone'));
         const patch = { studentId: d.studentId.trim(), name: d.name.trim(), className: d.className.trim(), dob: d.dob || '', phone };
+        for (const f of EXTRA_FIELDS) patch[f] = (d[f] || '').trim();
         await api.updateStudent(u.email, u.courseIds || [], patch);
         Object.assign(u, patch); toast(t('saved')); draw();
       },
@@ -547,7 +552,7 @@ async function courseStudents(box, c) {
   box.innerHTML = String(html`<div class="card"><div class="card-head"><h2>${t('studentsOfCourse')} (${list.length})</h2>
       <a class="btn btn-primary btn-sm right" href="#/import/${c.id}">${icon('upload', 16)} ${t('importStudents')}</a></div>
     ${list.length ? html`<div class="table-wrap"><table class="tbl cards"><thead><tr><th>STT</th><th>${t('studentId')}</th><th>${t('fullName')}</th><th>${t('dob')}</th><th>Email</th><th>${t('phone')}</th><th>${t('className')}</th><th class="acts"></th></tr></thead><tbody>
-      ${list.map((s, i) => html`<tr><td class="num" data-l="STT">${i + 1}</td><td data-l="${t('studentId')}">${s.studentId}</td><td data-l="${t('fullName')}"><b>${s.name}</b></td><td data-l="${t('dob')}">${fmtD(s.dob)}</td><td data-l="Email" class="muted">${s.email}</td><td data-l="${t('phone')}">${s.phone || ''}</td><td data-l="${t('className')}">${s.className}</td>
+      ${list.map((s, i) => html`<tr><td class="num" data-l="STT">${i + 1}</td><td data-l="${t('studentId')}">${s.studentId}</td><td data-l="${t('fullName')}"><b>${s.name}</b></td><td data-l="${t('dob')}">${fmtD(s.dob)}</td><td data-l="Email" class="muted">${emailCell(s.email)}</td><td data-l="${t('phone')}">${s.phone || ''}</td><td data-l="${t('className')}">${s.className}</td>
         <td class="acts"><button class="icon-btn danger" data-rm="${s.email}" title="${t('removeFromCourse')}">${icon('trash', 16)}</button></td></tr>`)}
     </tbody></table></div>` : empty()}</div>`);
   on(box, 'click', '[data-rm]', async (e, b) => {
@@ -560,7 +565,7 @@ async function courseStudents(box, c) {
 // ================= Nhập sinh viên từ Excel =================
 export async function importPage(view, [courseId]) {
   await loadCtx(true);
-  const st = { courseId: courseId || ctx.courses.find((c) => c.status !== 'ended')?.id || '', file: null, rows: null, missingCols: [], step: 1, busy: false };
+  const st = { courseId: courseId || ctx.courses.find((c) => c.status !== 'ended')?.id || '', file: null, rows: null, missingCols: [], extras: [], step: 1, busy: false };
   const draw = () => {
     const rows = st.rows || [];
     const ok = rows.filter((r) => !r.errors.length), bad = rows.filter((r) => r.errors.length), warn = ok.filter((r) => r.warnings.length);
@@ -592,8 +597,8 @@ export async function importPage(view, [courseId]) {
                 ${warn.length ? html`<span style="color:var(--amber)">${icon('alert', 14)} ${t('warnRows')}: <b>${warn.length}</b></span>` : ''}</div></div>
           </div>
           ${st.missingCols.length ? html`<div class="notice err">${icon('alert', 16)} ${t('err_missing', { f: st.missingCols.map((c) => ({ studentId: t('studentId'), name: t('fullName'), email: 'Email' })[c]).join(', ') })} (${lang === 'vi' ? 'không tìm thấy cột' : 'column not found'})</div>` : ''}
-          <div class="table-wrap" style="max-height:420px;overflow:auto"><table class="tbl" style="white-space:nowrap"><thead><tr><th>${t('row')}</th><th>${t('studentId')}</th><th>${t('fullName')}</th><th>${t('dob')}</th><th>Email</th><th>${t('phone')}</th><th>${t('className')}</th><th>${t('status')}</th></tr></thead><tbody>
-            ${rows.map((r) => html`<tr class="${r.errors.length ? 'err' : ''}"><td class="num">${r._row}</td><td>${r.studentId}</td><td>${r.name}</td><td>${r.dob ? fmtD(r.dob) : String(r.dobRaw || '')}</td><td>${r.email}</td><td>${r.phone || r.phoneRaw}</td><td>${r.className}</td>
+          <div class="table-wrap" style="max-height:420px;overflow:auto"><table class="tbl" style="white-space:nowrap"><thead><tr><th>${t('row')}</th><th>${t('studentId')}</th><th>${t('fullName')}</th><th>${t('dob')}</th><th>Email</th><th>${t('phone')}</th><th>${t('className')}</th>${st.extras.map((f) => html`<th>${t(f)}</th>`)}<th>${t('status')}</th></tr></thead><tbody>
+            ${rows.map((r) => html`<tr class="${r.errors.length ? 'err' : ''}"><td class="num">${r._row}</td><td>${r.studentId}</td><td>${r.name}</td><td>${r.dob ? fmtD(r.dob) : String(r.dobRaw || '')}</td><td>${emailCell(r.email)}</td><td>${r.phone || r.phoneRaw}</td><td>${r.className}</td>${st.extras.map((f) => html`<td>${r[f]}</td>`)}
               <td>${r.errors.length ? html`<span class="pill pill-err">${icon('x', 12)} ${r.errors.join('; ')}</span>` : r.warnings.length ? html`<span class="pill pill-warn" title="${r.warnings.join('; ')}">${icon('alert', 12)} ${r.warnings[0]}</span>` : html`<span class="pill pill-ok">${icon('check', 12)} ${t('ok')}</span>`}</td></tr>`)}
           </tbody></table></div>
           ${bad.length ? html`<div class="notice err mt" style="display:block"><b>${t('rowErrors')} (${bad.length})</b>${bad.slice(0, 8).map((r) => html`<div class="small">• ${t('row')} ${r._row}: ${r.errors.join('; ')}</div>`)}${bad.length > 8 ? html`<div class="small">…</div>` : ''}</div>` : ''}
@@ -605,8 +610,8 @@ export async function importPage(view, [courseId]) {
   const analyse = async () => {
     if (!st.file || !st.courseId) return;
     try {
-      const [{ rows, missingCols }, all, enrolled] = await Promise.all([parseStudentFile(st.file), Promise.all(['student', 'lecturer', 'admin'].map((role) => api.listUsers({ role }))), api.listCourseStudents(st.courseId)]);
-      st.missingCols = missingCols;
+      const [{ rows, missingCols, extras }, all, enrolled] = await Promise.all([parseStudentFile(st.file), Promise.all(['student', 'lecturer', 'admin'].map((role) => api.listUsers({ role }))), api.listCourseStudents(st.courseId)]);
+      st.missingCols = missingCols; st.extras = extras;
       st.rows = validateRows(rows, { existing: new Map(all.flat().map((u) => [u.email, u])), enrolled: new Set(enrolled.map((s) => s.email)), t });
       st.step = 2;
     } catch (e) { showError(e); st.rows = null; }

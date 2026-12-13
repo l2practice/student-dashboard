@@ -88,6 +88,11 @@ export const addDays = (s, n) => { const d = parseD(s); d.setDate(d.getDate() + 
 export const dowIdx = (s) => (parseD(s).getDay() + 6) % 7; // 0 = Thứ Hai
 export const startOfWeek = (s) => addDays(s, -dowIdx(s));
 export const fmtD = (s) => { if (!s) return ''; const [y, m, d] = s.split('-'); return `${d}/${m}/${y}`; };
+/** SV nhập từ danh sách không có email được gán địa chỉ thay thế MSSV@noemail.invalid (không nhận thư được). */
+export const NO_EMAIL_DOMAIN = 'noemail.invalid';
+export const hasRealEmail = (e) => !!e && !String(e).toLowerCase().endsWith('@' + NO_EMAIL_DOMAIN);
+/** Email để hiển thị: '' với địa chỉ thay thế. */
+export const shownEmail = (e) => (hasRealEmail(e) ? e : '');
 export const fmtDM = (s) => { const [, m, d] = s.split('-'); return `${d}/${m}`; };
 export function fmtDT(ms) {
   if (!ms) return '';
