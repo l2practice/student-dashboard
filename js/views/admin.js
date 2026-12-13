@@ -267,19 +267,21 @@ async function roomsTable(box, { courseId }) {
  */
 export function parseSubjectLines(text) {
   const seen = new Set();
-  let block = '', group = '', headed = false;
+  let block = '', group = '', semester = '', headed = false;
   const num = (v) => { const n = Number(String(v || '').replace(/[^\d.]/g, '')); return Number.isFinite(n) && n > 0 ? n : 0; };
   const rows = [];
   for (const line of String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)) {
     if (!/\t|\|/.test(line)) {
       if (/^(khối|khoi|block)\b/i.test(line)) { block = line.replace(/:\s*$/, ''); group = ''; headed = true; continue; }
+      const hk = line.match(/^(học kỳ|học kì|hoc ky|hk|semester)\s*(\S*?)\s*:?\s*$/i);
+      if (hk) { semester = hk[2] || ''; continue; }
       if (/:\s*$/.test(line)) { group = line.replace(/:\s*$/, ''); headed = true; continue; }
     }
-    const [name = '', code = '', hours = '', credits = ''] = line.split(/\t|\|/).map((x) => x.trim());
+    const [name = '', code = '', hours = '', credits = '', sem = ''] = line.split(/\t|\|/).map((x) => x.trim());
     const subjectName = name.replace(/^\d+[.)]\s+/, '');
     if (!subjectName || seen.has(subjectName.toLowerCase())) continue;
     seen.add(subjectName.toLowerCase());
-    rows.push({ subjectName, subjectCode: code, hours: num(hours), credits: num(credits), block, group });
+    rows.push({ subjectName, subjectCode: code, hours: num(hours), credits: num(credits), block, group, semester: (sem.replace(/^(học kỳ|học kì|hoc ky|hk)\s*/i, '') || semester) });
   }
   rows.headed = headed;
   return rows;
@@ -291,6 +293,7 @@ function subjectPatch(room, x, headed) {
   if (x.subjectCode && x.subjectCode !== room.subjectCode) p.subjectCode = x.subjectCode;
   if (x.hours && x.hours !== room.hours) p.hours = x.hours;
   if (x.credits && x.credits !== room.credits) p.credits = x.credits;
+  if (x.semester && x.semester !== String(room.semester || '')) p.semester = x.semester;
   return p;
 }
 
@@ -309,11 +312,11 @@ function bulkSubjectsForm(courseId, done) {
         const have = new Map(ctx.rooms.filter((r) => r.courseId === cid).map((r) => [r.subjectName.toLowerCase(), r]));
         const rows = parseSubjectLines(f.lines.value);
         let lastBlock = null, lastGroup = null;
-        const head = (x) => { const out = []; if (x.block !== lastBlock) { out.push(html`<tr><td colspan="6"><b class="small">${x.block || '—'}</b></td></tr>`); lastBlock = x.block; lastGroup = ''; }
-          if (x.group !== lastGroup) { out.push(html`<tr><td colspan="6"><i class="small muted">${x.group}</i></td></tr>`); lastGroup = x.group; } return out; };
-        f.querySelector('[data-preview]').innerHTML = rows.length ? String(html`<div class="table-wrap" style="max-height:360px;overflow:auto"><table class="tbl"><thead><tr><th>STT</th><th>${t('subjectName')}</th><th>${t('subjectCode')}</th><th>${t('hours')}</th><th>TC</th><th></th></tr></thead><tbody>
+        const head = (x) => { const out = []; if (x.block !== lastBlock) { out.push(html`<tr><td colspan="7"><b class="small">${x.block || '—'}</b></td></tr>`); lastBlock = x.block; lastGroup = ''; }
+          if (x.group !== lastGroup) { out.push(html`<tr><td colspan="7"><i class="small muted">${x.group}</i></td></tr>`); lastGroup = x.group; } return out; };
+        f.querySelector('[data-preview]').innerHTML = rows.length ? String(html`<div class="table-wrap" style="max-height:360px;overflow:auto"><table class="tbl"><thead><tr><th>STT</th><th>${t('subjectName')}</th><th>${t('subjectCode')}</th><th>${t('hours')}</th><th>TC</th><th>HK</th><th></th></tr></thead><tbody>
           ${rows.map((x, i) => { const r = have.get(x.subjectName.toLowerCase()); const upd = r && Object.keys(subjectPatch(r, x, rows.headed)).length;
-            return html`${rows.headed ? head(x) : ''}<tr><td class="num">${i + 1}</td><td><b>${x.subjectName}</b></td><td>${x.subjectCode || '—'}</td><td>${x.hours || '—'}</td><td>${x.credits || '—'}</td>
+            return html`${rows.headed ? head(x) : ''}<tr><td class="num">${i + 1}</td><td><b>${x.subjectName}</b></td><td>${x.subjectCode || '—'}</td><td>${x.hours || '—'}</td><td>${x.credits || '—'}</td><td>${x.semester || '—'}</td>
             <td>${!r ? html`<span class="pill pill-answered">${t('bulkNew')}</span>` : upd ? html`<span class="pill pill-upcoming">${t('bulkUpdate')}</span>` : html`<span class="pill pill-open">${t('bulkExists')}</span>`}</td></tr>`; })}
           </tbody></table></div>`) : '';
       };
@@ -334,7 +337,7 @@ function bulkSubjectsForm(courseId, done) {
         return api.saveRoom(null, {
           courseId: cid, courseCode: course.code, subjectName: x.subjectName,
           subjectCode: x.subjectCode || prev?.subjectCode || '', hours: x.hours || prev?.hours || 0,
-          credits: x.credits || prev?.credits || 0, block: x.block, group: x.group, // khối/nhóm theo danh sách của khóa này, không chép từ khóa trước
+          credits: x.credits || prev?.credits || 0, block: x.block, group: x.group, semester: x.semester, // khối/nhóm theo danh sách của khóa này, không chép từ khóa trước
           format: prev?.format || 'onsite', location: '', description: prev?.description || '', objectives: prev?.objectives || [],
           color: PALETTE[i++ % PALETTE.length], lecturers: [],
         });
@@ -375,6 +378,7 @@ function roomForm(r, { courseId, lecturers }, done) {
         <label class="field"><span>${t('subjectCode')}</span><input name="subjectCode" value="${v.subjectCode || ''}"></label>
         <label class="field"><span>${t('hours')}</span><input name="hours" type="number" min="0" value="${v.hours || ''}"></label>
         <label class="field"><span>${t('credits')}</span><input name="credits" type="number" min="0" step="0.5" value="${v.credits || ''}"></label>
+        <label class="field"><span>${t('semester')}</span><input name="semester" value="${v.semester || ''}" placeholder="1"></label>
         <label class="field"><span>${t('knowledgeBlock')}</span><input name="block" value="${v.block || ''}" list="block-names" placeholder="KHỐI 1: KIẾN THỨC CHUNG"></label>
         <label class="field"><span>${t('subjectGroup')}</span><input name="group" value="${v.group || ''}" list="group-names" placeholder="${t('subjectGroupPh')}"></label>
         <label class="field"><span>${t('format')}</span><select name="format">${['onsite', 'online', 'hybrid'].map((m) => html`<option value="${m}" ${v.format === m ? raw('selected') : ''}>${t('mode_' + m)}</option>`)}</select></label>
@@ -403,7 +407,7 @@ function roomForm(r, { courseId, lecturers }, done) {
       const course = ctx.courseById[cid];
       const data = {
         subjectName: d.subjectName.trim(), subjectCode: d.subjectCode.trim(), hours: Number(d.hours) || 0, format: d.format, location: d.location.trim(),
-        credits: Number(d.credits) || 0, block: d.block.trim(), group: d.group.trim(),
+        credits: Number(d.credits) || 0, block: d.block.trim(), group: d.group.trim(), semester: d.semester.trim().replace(/^(học kỳ|học kì|hk)\s*/i, ''),
         color: d.color || v.color, description: d.description.trim(), lecturers: pickedLecturers(f, lecturers),
       };
       if (!r) Object.assign(data, { courseId: cid, courseCode: course.code, objectives: ctx.rooms.find((x) => x.subjectName === data.subjectName)?.objectives || [] });

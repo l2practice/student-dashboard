@@ -3,11 +3,12 @@ import { api } from '../data/index.js';
 import { ctx, loadCtx, feed, liveRooms, byNewest, bySession } from '../ctx.js';
 import { state, isLecturer, isStudent, isAdmin } from '../state.js';
 import { t, lang } from '../i18n.js';
-import { html, icon, raw, roomColor, statusPill, empty, on, fmtD, fmtDM, relTime, today, addDays, dowIdx, avatar, placeOf, lecturerName } from '../ui.js';
+import { html, icon, raw, roomColor, statusPill, empty, on, fmtD, fmtDM, relTime, today, addDays, dowIdx, avatar, placeOf, lecturerName, openModal, formData } from '../ui.js';
 import { calToolbar, bindCalToolbar, calendarView, legend } from './calendar.js';
-import { openSession } from './room.js';
+import { openSession, sessionForm } from './room.js';
+import { weeklyScheduleForm } from './weekly.js';
 import { loadInbox, inboxCard, bindInboxCard } from './inbox.js';
-import { getSort, sortSelect, curriculumView, subjectMeta, bindSort } from './curriculum.js';
+import { getSort, sortSelect, curriculumView, subjectMeta, bindSort, currentRooms } from './curriculum.js';
 
 const calState = { mode: 'week', anchor: today(), room: '' };
 const firstName = (n = '') => n.replace(/^(TS|ThS|PGS|GS|CN)\.?\s*/i, '').trim().split(/\s+/).pop();
@@ -43,6 +44,7 @@ export async function studentHome(view) {
   const [sessions, anns, mats, qs, inbox] = await Promise.all([feed('sessions', rooms), feed('announcements', rooms), feed('materials', rooms), feed('questions', rooms),
     loadInbox().catch((e) => { console.warn('inbox:', e); return []; })]);
   const upcoming = sessions.filter((s) => s.date >= today()).sort(bySession).slice(0, 5);
+  const nowRooms = currentRooms(rooms, sessions, today());
   const course = ctx.courses.find((c) => c.status === 'active') || ctx.courses[0];
   const answered = qs.filter((q) => q.authorEmail === state.profile.email && q.status === 'answered').sort((a, b) => (b.lastReplyAt || 0) - (a.lastReplyAt || 0)).slice(0, 4);
   const p = state.profile;
@@ -54,6 +56,8 @@ export async function studentHome(view) {
     </section>
     <div class="grid g-main">
       <div class="stack">
+        ${nowRooms.length ? html`<div class="card"><div class="card-head"><h2>${icon('book')} ${t('studyingNow')} (${nowRooms.length})</h2></div>
+          <div class="subj-grid">${nowRooms.map((r) => subjCard(r))}</div></div>` : ''}
         <div class="card"><div class="card-head"><h2>${icon('layers')} ${t('mySubjects')} (${rooms.length})</h2>${rooms.length ? sortSelect(getSort()) : ''}</div>
           ${rooms.length ? html`<p class="muted small curr-note">${t('mySubjectsNote')}</p><div data-curr>${homeCurriculum(rooms)}</div>` : noSubjects()}</div>
         <div class="grid g-2">
@@ -187,9 +191,12 @@ async function studentSubjects(view) {
   const known = ctx.courses.map((c) => ({ c, rooms: ctx.rooms.filter((r) => r.courseId === c.id) })).filter((g) => g.rooms.length);
   const other = ctx.rooms.filter((r) => !ctx.courseById[r.courseId]);
   const groups = other.length ? [...known, { c: null, rooms: other }] : known;
+  const nowRooms = currentRooms(ctx.rooms, sessions, today());
   const curr = (rooms) => curriculumView(rooms, getSort(), (r) => subjectRow(r, of(r)), (items) => html`<div class="subj-list">${items}</div>`);
   view.innerHTML = String(html`
     <div class="page-head"><div><h1>${t('nav_subjects')}</h1><div class="muted">${t('mySubjectsNote')}</div></div>${groups.length ? sortSelect(getSort()) : ''}</div>
+    ${nowRooms.length ? html`<div class="card" style="margin-bottom:18px"><div class="card-head"><h2>${icon('book')} ${t('studyingNow')} (${nowRooms.length})</h2></div>
+      <div class="subj-list">${nowRooms.map((r) => subjectRow(r, of(r)))}</div></div>` : ''}
     ${groups.length ? groups.map(({ c, rooms }) => html`<div class="card" style="margin-bottom:18px">
       <div class="card-head">${c ? html`<h2>${icon('layers')} ${c.name}</h2>${statusPill(c.status)}<span class="muted small right">${fmtD(c.startDate)} – ${fmtD(c.endDate)}</span>` : html`<h2>${icon('layers')} ${L('Môn học khác', 'Other subjects')}</h2>`}</div>
       <div data-curr="${c?.id || ''}">${curr(rooms)}</div>
@@ -200,16 +207,45 @@ async function studentSubjects(view) {
 }
 
 // ================= Lịch học =================
+const SCHEDULE_URL = 'http://online.dnpu.edu.vn/public/tracuuthoikhoabieu';
+
+function pickRoomForSchedule(rooms, done) {
+  const byCourse = ctx.courses.map((c) => ({ c, rs: rooms.filter((r) => r.courseId === c.id) })).filter((g) => g.rs.length);
+  return openModal({
+    title: t('addSchedule'), iconName: 'calendar', submitLabel: t('next'),
+    body: html`<label class="field"><span>${t('subjectName')} <i>*</i></span><select name="room" required data-label="${t('subjectName')}">
+        <option value="">—</option>
+        ${byCourse.map(({ c, rs }) => html`<optgroup label="${c.name}">${rs.map((r) => html`<option value="${r.id}">${r.subjectName}${r.subjectCode ? ` (${r.subjectCode})` : ''}${(r.lecturers || []).length ? '' : ` — ${t('notAssigned')}`}</option>`)}</optgroup>`)}
+      </select></label>
+      <div class="field"><span>${t('addScheduleHow')}</span>
+        <label class="check"><input type="radio" name="how" value="weekly" checked> ${t('weeklyPlan')}</label>
+        <label class="check"><input type="radio" name="how" value="one"> ${t('addSession')}</label></div>`,
+    onSubmit: (f) => {
+      const d = formData(f);
+      const room = ctx.roomById[d.room];
+      // Mở form sau khi modal này đóng
+      setTimeout(() => (d.how === 'weekly' ? weeklyScheduleForm(room, done) : sessionForm(room, null, done)), 0);
+    },
+  });
+}
+
 export async function schedulePage(view) {
   await loadCtx();
   const rooms = ctx.rooms;
   let sessions = await feed('sessions', rooms);
   const draw = () => {
     view.innerHTML = String(html`
-      <div class="page-head"><div><h1>${t('nav_schedule')}</h1><div class="muted">${t('appTagline')}</div></div></div>
+      <div class="page-head"><div><h1>${t('nav_schedule')}</h1><div class="muted">${t('appTagline')}</div></div>
+        ${isAdmin() ? html`<button class="btn btn-primary right" data-act="add-sched">${icon('plus', 16)} ${t('addSchedule')}</button>` : ''}</div>
+      <div class="notice small" style="margin-bottom:14px">${icon('alert', 16)} <span>${t('scheduleNote')}
+        <a href="${SCHEDULE_URL}" target="_blank" rel="noopener" style="color:var(--blue);word-break:break-all">${SCHEDULE_URL}</a></span></div>
       <div class="card">${calToolbar(calState, { rooms })}${calendarView(calState, sessions)}${legend(calState.room ? rooms.filter((r) => r.id === calState.room) : liveRooms())}</div>`);
   };
   draw();
+  // Admin thêm lịch cho bất kỳ môn nào, kể cả môn chưa phân công GV (vd. môn do khoa khác dạy).
+  on(view, 'click', '[data-act=add-sched]', () => pickRoomForSchedule(liveRooms().length ? liveRooms() : rooms, async () => {
+    await loadCtx(true); sessions = await feed('sessions', ctx.rooms); draw();
+  }));
   bindCalToolbar(view, calState, draw);
   bindSessions(view, sessions);
 }
