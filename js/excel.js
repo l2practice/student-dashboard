@@ -1,5 +1,5 @@
 // Đọc/ghi Excel bằng ExcelJS (vendor/exceljs.min.js, tải khi cần).
-import { download, fmtD } from './ui.js';
+import { download, fmtD, NO_EMAIL_DOMAIN, hasRealEmail } from './ui.js';
 
 let loading;
 function loadExcelJS() {
@@ -16,14 +16,27 @@ function loadExcelJS() {
 
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]/g, '');
 // Nhận diện tiêu đề cột linh hoạt (có/không dấu, tiếng Anh)
+// "Tên" đứng một mình = họ tên đầy đủ; có thêm cột "Họ"/"Họ đệm" thì "Tên" là tên riêng và hai cột được ghép lại.
 const HEADERS = {
   studentId: ['masinhvien', 'masv', 'mssv', 'studentid', 'id', 'ma'],
-  name: ['hoten', 'hovaten', 'ten', 'fullname', 'name', 'hotensinhvien'],
+  name: ['hoten', 'hovaten', 'fullname', 'name', 'hotensinhvien'],
+  lastName: ['ho', 'hodem', 'holot', 'hovatendem', 'hotendem', 'lastname', 'surname'],
+  firstName: ['ten', 'tensinhvien', 'firstname', 'givenname'],
   email: ['email', 'mail', 'diachiemail', 'thudientu'],
-  className: ['lop', 'khoalop', 'khoa', 'class', 'classname', 'lophoc'],
+  className: ['lopsv', 'lop', 'tenlop', 'khoalop', 'class', 'classname', 'lophoc'],
   dob: ['ngaysinh', 'ns', 'dob', 'dateofbirth', 'birthday', 'birthdate', 'ngaythangnamsinh'],
   phone: ['sodienthoai', 'sdt', 'dienthoai', 'dt', 'phone', 'phonenumber', 'mobile', 'didong'],
+  birthplace: ['noisinh', 'quequan', 'birthplace'],
+  gender: ['gioitinh', 'phai', 'gender', 'sex'],
+  level: ['bacdaotao', 'trinhdodaotao', 'bachoc', 'level'],
+  cohort: ['khoahoc', 'khoa', 'nienkhoa', 'cohort'],
+  major: ['tennganh', 'nganh', 'nganhhoc', 'chuyennganh', 'major'],
+  classCode: ['malopsv', 'malop', 'classcode'],
+  admissionType: ['doituongxettuyen', 'doituongtuyensinh', 'doituong'],
+  admissionRound: ['dottrungtuyen', 'dottuyensinh', 'dotxettuyen', 'dot'],
 };
+/** Thông tin thêm của SV (lưu trong hồ sơ, không bắt buộc). */
+export const EXTRA_FIELDS = ['gender', 'birthplace', 'level', 'cohort', 'major', 'classCode', 'admissionType', 'admissionRound'];
 
 const pad2 = (n) => String(n).padStart(2, '0');
 /**
@@ -38,7 +51,11 @@ export function normDob(v) {
   let y, m, d, x;
   if ((x = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/))) [, y, m, d] = x;
   else if ((x = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/))) [, d, m, y] = x;
-  else return null;
+  else if ((x = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2})$/))) {
+    // Năm 2 chữ số (28/7/99): lớn hơn năm hiện tại → 19xx, còn lại → 20xx.
+    [, d, m, y] = x;
+    y = String((+y > new Date().getFullYear() % 100 ? 1900 : 2000) + +y);
+  } else return null;
   const dt = new Date(Date.UTC(+y, +m - 1, +d));
   if (dt.getUTCMonth() !== +m - 1 || dt.getUTCDate() !== +d || +y < 1900 || dt > new Date()) return null;
   return `${y}-${pad2(m)}-${pad2(d)}`;
@@ -82,32 +99,51 @@ export async function parseStudentFile(file) {
     });
     if (Object.keys(m).length >= 2) { headerRow = r; map = m; break; }
   }
-  const missingCols = ['studentId', 'name', 'email'].filter((f) => !map[f]);
+  // "Tên" không kèm cột "Họ" → chính là họ tên. Đã có cột họ tên đầy đủ thì bỏ qua cặp Họ/Tên.
+  if (map.firstName && !map.lastName && !map.name) map.name = map.firstName;
+  if (map.name) { delete map.firstName; delete map.lastName; }
+  const splitName = !!(map.firstName && map.lastName);
+  const missingCols = ['studentId', 'name'].filter((f) => !map[f] && !(f === 'name' && splitName));
   const rows = [];
   for (let r = headerRow + 1; r <= ws.rowCount; r++) {
     const row = ws.getRow(r);
     const get = (f) => (map[f] ? cellText(row.getCell(map[f]).value).trim() : '');
     const dobCell = map.dob ? row.getCell(map.dob).value : '';
-    const rec = { _row: r, studentId: get('studentId'), name: get('name').replace(/\s+/g, ' '), email: get('email').toLowerCase(), className: get('className'),
+    const name = splitName ? `${get('lastName')} ${get('firstName')}` : get('name');
+    const rec = { _row: r, studentId: get('studentId'), name: name.replace(/\s+/g, ' ').trim(), email: get('email').toLowerCase(), className: get('className'),
       dobRaw: dobCell instanceof Date ? dobCell : get('dob'), phoneRaw: get('phone') };
+    for (const f of EXTRA_FIELDS) rec[f] = get(f).replace(/\s+/g, ' ');
     if (rec.studentId || rec.name || rec.email) rows.push(rec);
   }
-  return { rows, missingCols };
+  return { rows, missingCols, extras: EXTRA_FIELDS.filter((f) => map[f]), splitName };
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** Địa chỉ thay thế cho SV chưa có email (tên miền .invalid: không bao giờ gửi được thư tới). */
+export function placeholderEmail(studentId) {
+  const id = String(studentId || '').toLowerCase().replace(/[^a-z0-9._-]/g, '');
+  return id ? `${id}@${NO_EMAIL_DOMAIN}` : '';
+}
 /**
  * Kiểm tra từng dòng. existing: Map(email → user) toàn hệ thống; enrolled: Set(email) đã trong khóa.
  * Gắn r.errors (chặn nhập) và r.warnings (vẫn nhập).
  */
 export function validateRows(rows, { existing, enrolled, t }) {
   const seenEmail = new Map(), seenId = new Map();
+  const byStudentId = new Map();
+  for (const u of existing.values()) if (u.role === 'student' && u.studentId) byStudentId.set(String(u.studentId).toLowerCase(), u);
   for (const r of rows) {
     r.errors = []; r.warnings = [];
     if (!r.studentId) r.errors.push(t('err_missing', { f: t('studentId') }));
     if (!r.name) r.errors.push(t('err_missing', { f: t('fullName') }));
-    if (!r.email) r.errors.push(t('err_missing', { f: 'Email' }));
-    else if (!EMAIL_RE.test(r.email)) r.errors.push(t('err_email'));
+    if (!r.email && r.studentId) {
+      // Không có email: SV đã có trong hệ thống (cùng MSSV) thì dùng lại tài khoản đó, không thì tạo
+      // địa chỉ thay thế từ MSSV — SV đăng nhập bằng MSSV + mật khẩu mặc định, không nhận được email.
+      const u = byStudentId.get(r.studentId.toLowerCase());
+      r.email = u ? u.email : placeholderEmail(r.studentId);
+      if (!hasRealEmail(r.email)) r.warnings.push(t('warn_noEmail'));
+    }
+    if (r.email && !EMAIL_RE.test(r.email)) r.errors.push(t('err_email'));
     r.dob = normDob(r.dobRaw);
     if (r.dob === null) { r.errors.push(t('err_dob')); r.dob = ''; }
     r.phone = normPhone(r.phoneRaw);
@@ -133,11 +169,14 @@ export async function downloadTemplate() {
   const ExcelJS = await loadExcelJS();
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Sinh vien');
-  ws.columns = [{ header: 'Mã sinh viên', width: 16 }, { header: 'Họ tên', width: 28 }, { header: 'Ngày sinh', width: 14 },
-    { header: 'Email', width: 32 }, { header: 'Số điện thoại', width: 16 }, { header: 'Lớp', width: 18 }];
-  [1, 3, 5].forEach((c) => { ws.getColumn(c).numFmt = '@'; }); // dạng văn bản: giữ số 0 đầu, ngày không bị đổi
-  ws.addRow(['K17SV0001', 'Nguyễn Minh Anh', '15/03/2001', 'minhanh@example.com', '0901234567', 'ĐTTX-SPA-17']);
-  ws.addRow(['K17SV0002', 'Trần Thị Bích', '02/11/1999', 'bichtt@example.com', '0912345678', 'ĐTTX-SPA-17']);
+  // Họ và Tên có thể để chung một cột "Họ tên" hoặc tách hai cột "Họ" + "Tên" như mẫu này. Email không bắt buộc.
+  ws.columns = [['MSSV', 14], ['Họ', 20], ['Tên', 10], ['Ngày sinh', 12], ['Nơi sinh', 14], ['Giới tính', 10], ['Bậc đào tạo', 12],
+    ['Khóa học', 10], ['Tên ngành', 20], ['Mã Lớp SV', 14], ['Lớp SV', 28], ['Đối tượng xét tuyển', 12], ['Đợt trúng tuyển', 12],
+    ['Email', 30], ['Số điện thoại', 14]].map(([header, width]) => ({ header, width }));
+  [1, 4, 15].forEach((c) => { ws.getColumn(c).numFmt = '@'; }); // dạng văn bản: giữ số 0 đầu, ngày không bị đổi
+  const cls = ['Đại học', 'Khóa 16', 'Sư phạm Tiếng Anh', 'DHSATXK16', 'ĐH Sư phạm Tiếng Anh TX K16', 'ĐH', 'Đợt 1'];
+  ws.addRow(['3261120001', 'Nguyễn Minh', 'Anh', '15/03/2001', 'Đồng Nai', 'Nữ', ...cls, 'minhanh@example.com', '0901234567']);
+  ws.addRow(['3261120002', 'Trần Văn', 'Bình', '02/11/1999', 'Bình Dương', 'Nam', ...cls, '', '']);
   ws.getRow(1).eachCell((c) => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = headFill; c.border = border; });
   download(new Blob([await wb.xlsx.writeBuffer()]), 'Mau_danh_sach_sinh_vien.xlsx');
 }

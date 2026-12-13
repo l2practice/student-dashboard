@@ -3,7 +3,7 @@ import { api } from './data/index.js';
 import { DEMO, APP_NAME, SCHOOL_VI, SCHOOL_EN } from './config.js';
 import { state } from './state.js';
 import { t, lang, setLang, useLang, savedLang } from './i18n.js';
-import { html, icon, raw, avatar, toast, showError, esc, roomColor } from './ui.js';
+import { html, icon, raw, avatar, toast, showError, esc, roomColor, shownEmail } from './ui.js';
 import { ctx, loadCtx, invalidate, feed } from './ctx.js';
 import { studentHome, lecturerHome, subjectsPage, schedulePage, announcementsPage, qaPage } from './views/pages.js';
 import { roomPage } from './views/room.js';
@@ -125,7 +125,7 @@ function bindShell() {
     if (chip.querySelector('.dropdown')) return chip.querySelector('.dropdown').remove();
     const d = document.createElement('div');
     d.className = 'dropdown';
-    d.innerHTML = String(html`<div style="padding:8px 10px"><b>${state.profile.name}</b><div class="muted xs">${state.profile.email}</div>
+    d.innerHTML = String(html`<div style="padding:8px 10px"><b>${state.profile.name}</b><div class="muted xs">${shownEmail(state.profile.email)}</div>
       ${state.profile.studentId ? html`<div class="muted xs">${t('studentId')}: ${state.profile.studentId}</div>` : ''}</div>
       <button data-x="account">${icon('lock', 16)} ${t('nav_account')}</button>
       <button data-x="out">${icon('logout', 16)} ${t('signOut')}</button>`);
@@ -198,7 +198,7 @@ function renderForceChange() {
   root.innerHTML = String(html`<div class="auth auth-solo"><div class="auth-card">
     <div class="row" style="margin-bottom:6px"><h2 class="grow" style="font-size:21px">${t('forceTitle')}</h2>${langSwitch()}</div>
     <p class="muted" style="margin-top:0">${t('forceSub')}</p>
-    <p class="small"><b>${state.profile.name || ''}</b> · ${state.profile.email}</p>
+    <p class="small"><b>${state.profile.name || ''}</b> · ${shownEmail(state.profile.email) || state.profile.studentId || ''}</p>
     ${passwordForm()}
     <button class="btn" style="width:100%;margin-top:10px" data-act="out">${icon('logout', 16)} ${t('signOut')}</button></div></div>`);
   root.querySelector('[data-lang]').onclick = () => { setLang(lang === 'vi' ? 'en' : 'vi'); renderForceChange(); };

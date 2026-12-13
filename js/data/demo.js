@@ -2,6 +2,7 @@
 // Dùng để xem thử khi chưa cấu hình Firebase. KHÔNG có bảo mật — chỉ để trình diễn.
 import { state } from '../state.js';
 import { today, addDays, startOfWeek } from '../ui.js';
+import { EXTRA_FIELDS } from '../excel.js';
 
 const KEY = 'dnu-demo-v1';
 function load() { try { return JSON.parse(localStorage.getItem(KEY)) || seed(); } catch { return seed(); } }
@@ -58,7 +59,8 @@ export async function importStudents(courseId, rows) {
   db.students[courseId] ||= {};
   for (const r of rows) {
     const email = lower(r.email);
-    const base = { studentId: r.studentId, name: r.name, email, className: r.className || '', dob: r.dob || '', phone: r.phone || '' };
+    const base = { studentId: r.studentId, name: r.name, email, className: r.className || '', dob: r.dob || '', phone: r.phone || '' }
+    for (const f of EXTRA_FIELDS) if (r[f]) base[f] = r[f]; // cột trống không xóa thông tin đã có
     const u = db.users[email] || { courseIds: [] };
     db.users[email] = { ...u, ...base, role: 'student', courseIds: [...new Set([...(u.courseIds || []), courseId])] };
     db.students[courseId][email] = { ...base, importedAt: Date.now() };

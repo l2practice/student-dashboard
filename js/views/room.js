@@ -5,7 +5,7 @@ import { state, canManageRoom, isAdmin, isStudent, isReadOnly } from '../state.j
 import { t, lang } from '../i18n.js';
 import {
   html, raw, icon, richText, avatar, roomColor, statusPill, empty, on, openModal, confirmBox, formData, toast, showError,
-  fmtD, fmtDT, relTime, fmtSize, today, addDays, startOfWeek, dowIdx, placeOf,
+  fmtD, fmtDT, relTime, fmtSize, today, addDays, startOfWeek, dowIdx, placeOf, shownEmail,
 } from '../ui.js';
 import { calToolbar, bindCalToolbar, calendarView } from './calendar.js';
 import { exportAttendance } from '../excel.js';
@@ -490,11 +490,11 @@ async function students(box, { room, course, edit }) {
     const shown = list.filter((x) => !s || `${x.studentId} ${x.name} ${x.email}`.toLowerCase().includes(s));
     box.querySelector('[data-count]').textContent = `${t('total')}: ${list.length}`;
     box.querySelector('[data-tbl]').innerHTML = String(shown.length ? html`<div class="table-wrap"><table class="tbl cards"><thead><tr><th>STT</th><th>${t('studentId')}</th><th>${t('fullName')}</th><th>${t('className')}</th><th>Email</th>${edit ? html`<th class="acts"></th>` : ''}</tr></thead><tbody>
-      ${shown.map((x, i) => html`<tr><td class="num" data-l="STT">${i + 1}</td><td data-l="${t('studentId')}">${x.studentId}</td><td data-l="${t('fullName')}"><b>${x.name}</b>${x.extra ? html` <span class="pill pill-extra">${t('addedByLecturer')}</span>` : ''}</td><td data-l="${t('className')}">${x.className}</td><td data-l="Email"><a href="mailto:${x.email}" class="muted">${x.email}</a></td>
+      ${shown.map((x, i) => html`<tr><td class="num" data-l="STT">${i + 1}</td><td data-l="${t('studentId')}">${x.studentId}</td><td data-l="${t('fullName')}"><b>${x.name}</b>${x.extra ? html` <span class="pill pill-extra">${t('addedByLecturer')}</span>` : ''}</td><td data-l="${t('className')}">${x.className}</td><td data-l="Email">${shownEmail(x.email) ? html`<a href="mailto:${x.email}" class="muted">${x.email}</a>` : ''}</td>
         ${edit ? html`<td class="acts"><button class="icon-btn danger" data-act="rm-st" data-email="${x.email}" title="${t('removeFromRoom')}" aria-label="${t('removeFromRoom')}">${icon('trash', 16)}</button></td>` : ''}</tr>`)}
     </tbody></table></div>` : empty());
     box.querySelector('[data-removed]').innerHTML = String(removed.length ? html`<details class="mt"><summary class="muted">${t('removedFromRoom')} (${removed.length})</summary>
-      <div class="list">${removed.map((x) => html`<div class="li" style="align-items:center"><div class="grow"><b>${x.name}</b><div class="muted xs">${x.studentId} · ${x.email}</div></div>
+      <div class="list">${removed.map((x) => html`<div class="li" style="align-items:center"><div class="grow"><b>${x.name}</b><div class="muted xs">${[x.studentId, shownEmail(x.email)].filter(Boolean).join(' · ')}</div></div>
         ${edit ? html`<button class="btn btn-sm" data-act="restore-st" data-email="${x.email}">${t('restore')}</button>` : ''}</div>`)}</div></details>` : '');
   };
   const reload = async () => { base = await load(); draw(); };

@@ -8,6 +8,7 @@ import {
 } from '../../vendor/firebase.js';
 import { FIREBASE_CONFIG, USE_EMULATOR, GAS_URL } from '../config.js';
 import { state } from '../state.js';
+import { EXTRA_FIELDS } from '../excel.js';
 
 const app = initializeApp(USE_EMULATOR && !FIREBASE_CONFIG.apiKey ? { ...FIREBASE_CONFIG, apiKey: 'emulator-key' } : FIREBASE_CONFIG);
 const auth = getAuth(app);
@@ -122,7 +123,8 @@ export async function importStudents(courseId, rows) {
     const chunk = rows.slice(i, i + 200);
     for (const r of chunk) {
       const email = lower(r.email);
-      const base = { studentId: r.studentId, name: r.name, email, className: r.className || '', dob: r.dob || '', phone: r.phone || '' };
+      const base = { studentId: r.studentId, name: r.name, email, className: r.className || '', dob: r.dob || '', phone: r.phone || '' }
+      for (const f of EXTRA_FIELDS) if (r[f]) base[f] = r[f]; // cột trống không xóa thông tin đã có
       batch.set(doc(db, 'users', email), { ...base, role: 'student', courseIds: arrayUnion(courseId), updatedAt: serverTimestamp() }, { merge: true });
       batch.set(doc(db, 'courses', courseId, 'students', email), { ...base, importedAt: serverTimestamp() });
     }
