@@ -5,7 +5,7 @@ import { state, canManageRoom, isAdmin, isStudent, isReadOnly } from '../state.j
 import { t, lang } from '../i18n.js';
 import {
   html, raw, icon, richText, avatar, roomColor, statusPill, empty, on, openModal, confirmBox, formData, toast, showError,
-  fmtD, fmtDT, relTime, fmtSize, today, addDays, startOfWeek, dowIdx, placeOf, shownEmail,
+  fmtD, fmtDT, relTime, fmtSize, today, addDays, startOfWeek, dowIdx, placeOf, shownEmail, lecturerName,
 } from '../ui.js';
 import { calToolbar, bindCalToolbar, calendarView } from './calendar.js';
 import { exportAttendance } from '../excel.js';
@@ -39,7 +39,7 @@ export async function roomPage(view, [roomId, tab = 'overview', sub]) {
     </div>
     ${isReadOnly(course) ? html`<div class="notice warn">${icon('lock', 16)} ${t('readOnlyNotice')}</div>` : ''}
     <div class="lect-row">
-      ${lect.length ? lect.map((l) => html`<div class="row">${avatar(l.name)}<div><b>${t('lecturer')}: ${l.name}</b><div class="muted xs">${l.email}</div></div></div>`) : html`<span class="muted">${t('notAssigned')}</span>`}
+      ${lect.length ? lect.map((l) => html`<div class="row">${avatar(l.name)}<div><b>${t('lecturer')}: ${lecturerName(l)}</b>${l.degree || l.title ? html`<div class="muted xs">${[l.degree, l.title].filter(Boolean).join(' · ')}</div>` : ''}<div class="muted xs">${l.email}</div></div></div>`) : html`<span class="muted">${t('notAssigned')}</span>`}
       <span class="grow"></span>
       ${manage || lect.length ? html`<button type="button" class="btn btn-sm" data-act="email">${icon('mail', 15)} ${manage ? (lang === 'vi' ? 'Email cả lớp' : 'Email the class') : (lang === 'vi' ? 'Email giảng viên' : 'Email lecturer')}</button>` : ''}
       ${isStudent() && !isReadOnly(course) ? html`<a class="btn btn-sm btn-soft" href="#/room/${room.id}/qa/new">${icon('message', 15)} ${t('askLecturer')}</a>` : ''}

@@ -6,7 +6,7 @@ import { t, lang } from '../i18n.js';
 import { DEMO } from '../config.js';
 import {
   html, raw, icon, roomColor, statusPill, empty, on, openModal, confirmBox, formData, toast, showError,
-  fmtD, fmtDM, fmtDT, today, addDays, startOfWeek, dowIdx, PALETTE, avatar, fmtSize, placeOf, shownEmail,
+  fmtD, fmtDM, fmtDT, today, addDays, startOfWeek, dowIdx, PALETTE, avatar, fmtSize, placeOf, shownEmail, runWithProgress,
 } from '../ui.js';
 /** Ô email trong bảng: SV chưa có email thì ghi chú thay vì địa chỉ thay thế. */
 const emailCell = (e) => shownEmail(e) || html`<i class="muted">${t('noEmail')}</i>`;
@@ -327,19 +327,20 @@ function bulkSubjectsForm(courseId, done) {
       const updates = all.map((x) => [have.get(x.subjectName.toLowerCase()), x]).filter(([r]) => r)
         .map(([r, x]) => [r, subjectPatch(r, x, all.headed)]).filter(([, p]) => Object.keys(p).length);
       if (!rows.length && !updates.length) { toast(t('bulkNothing'), 'err'); return false; }
-      for (const [r, p] of updates) await api.saveRoom(r.id, p);
       let i = ctx.rooms.length;
-      for (const x of rows) {
+      const jobs = [...updates.map(([r, p]) => () => api.saveRoom(r.id, p)), ...rows.map((x) => () => {
         // Môn trùng tên ở khóa trước → dùng lại mã, số tiết, mô tả, mục tiêu
         const prev = ctx.rooms.find((r) => r.subjectName.toLowerCase() === x.subjectName.toLowerCase());
-        await api.saveRoom(null, {
+        return api.saveRoom(null, {
           courseId: cid, courseCode: course.code, subjectName: x.subjectName,
           subjectCode: x.subjectCode || prev?.subjectCode || '', hours: x.hours || prev?.hours || 0,
           credits: x.credits || prev?.credits || 0, block: x.block, group: x.group, // khối/nhóm theo danh sách của khóa này, không chép từ khóa trước
           format: prev?.format || 'onsite', location: '', description: prev?.description || '', objectives: prev?.objectives || [],
           color: PALETTE[i++ % PALETTE.length], lecturers: [],
         });
-      }
+      })];
+      const errors = await runWithProgress(f, jobs, (job) => job(), { label: t('saving') });
+      if (errors.length) toast(`${t('bulkFailed', { n: errors.length })}: ${errors[0].error.message}`, 'err');
       toast(updates.length ? t('bulkDoneUpd', { n: rows.length, u: updates.length }) : t('bulkDone', { n: rows.length }));
       done();
     },
@@ -350,7 +351,19 @@ function lecturerChecks(lecturers, selected = []) {
   return html`<div style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:6px 12px">
     ${lecturers.length ? lecturers.map((l) => html`<label class="check"><input type="checkbox" name="lec" value="${l.email}" ${selected.includes(l.email) ? raw('checked') : ''}> ${l.name} <span class="muted xs">${l.email}</span></label>`) : html`<div class="muted small">${t('none')} — <a href="#/lecturers" style="color:var(--blue)">${t('addLecturer')}</a></div>`}</div>`;
 }
-const pickedLecturers = (f, lecturers) => [...f.querySelectorAll('[name=lec]:checked')].map((i) => { const l = lecturers.find((x) => x.email === i.value); return { email: l.email, name: l.name }; });
+const pickedLecturers = (f, lecturers) => [...f.querySelectorAll('[name=lec]:checked')].map((i) => publicLecturer(lecturers.find((x) => x.email === i.value)));
+/**
+ * Thông tin GV chép vào phòng (SV đọc được): tên, email, khoa, học vị, giới tính (để xưng Thầy/Cô).
+ * Điện thoại, số năm công tác, cơ hữu/thỉnh giảng, ghi chú chỉ nằm trong hồ sơ users/{email} (chỉ admin đọc).
+ */
+const publicLecturer = (u) => ({ email: u.email, name: u.name, title: u.title || '', degree: u.degree || '', gender: u.gender || '' });
+/** Sửa hồ sơ GV → cập nhật bản chép trong các phòng được phân công. */
+async function syncRoomLecturers(profiles) {
+  const by = new Map(profiles.map((u) => [u.email, u]));
+  const rooms = ctx.rooms.filter((r) => (r.lecturerEmails || []).some((e) => by.has(e)));
+  for (const r of rooms) await api.saveRoom(r.id, { lecturers: r.lecturers.map((l) => (by.has(l.email) ? publicLecturer({ ...l, ...by.get(l.email) }) : l)) });
+  if (rooms.length) await loadCtx(true);
+}
 
 function roomForm(r, { courseId, lecturers }, done) {
   const v = r || { courseId: courseId || ctx.courses.find((c) => c.status !== 'ended')?.id, hours: 45, format: 'onsite', color: PALETTE[ctx.rooms.length % PALETTE.length] };
@@ -467,8 +480,8 @@ export async function lecturersPage(view) {
         html`${pendingButton(users)}<button class="btn" data-act="bulk">${icon('upload', 16)} ${t('bulkLecturers')}</button><button class="btn btn-primary" data-act="add">${icon('plus', 16)} ${t('addLecturer')}</button>`)}
       <div class="card">${users.length ? html`<div class="table-wrap"><table class="tbl cards"><thead><tr><th>STT</th><th>${t('fullName')}</th><th>Email</th><th>${t('roleLabel')}</th><th>${t('assignedRooms')}</th><th class="acts">${t('actions')}</th></tr></thead><tbody>
         ${users.map((u, i) => { const rs = ctx.rooms.filter((r) => (r.lecturerEmails || []).includes(u.email)); return html`<tr><td class="num" data-l="STT">${i + 1}</td>
-          <td data-l="${t('fullName')}"><div class="row">${avatar(u.name, 'sm')}<div><b>${u.name}</b><div class="muted xs">${u.title || ''}</div></div></div></td>
-          <td data-l="Email">${u.email}</td><td data-l="${t('roleLabel')}"><span class="pill ${u.role === 'admin' ? 'pill-orange' : 'pill-upcoming'}">${t('role_' + u.role)}</span></td>
+          <td data-l="${t('fullName')}"><div class="row">${avatar(u.name, 'sm')}<div><b>${u.name}</b><div class="muted xs">${[u.degree, u.title].filter(Boolean).join(' · ')}</div></div></div></td>
+          <td data-l="Email">${u.email}${u.phone ? html`<div class="muted xs">${u.phone}</div>` : ''}${u.employment ? html`<div class="muted xs">${u.employment}${u.years ? ` · ${u.years} ${lang === 'vi' ? 'năm' : 'yrs'}` : ''}</div>` : ''}</td><td data-l="${t('roleLabel')}"><span class="pill ${u.role === 'admin' ? 'pill-orange' : 'pill-upcoming'}">${t('role_' + u.role)}</span></td>
           <td data-l="${t('assignedRooms')}">${rs.length ? rs.map((r) => html`<div class="small">${r.subjectName} <span class="muted">(${r.courseCode})</span></div>`) : html`<span class="muted">—</span>`}</td>
           <td class="acts">${pwButton(u)}<button class="icon-btn" data-act="edit" data-id="${u.email}">${icon('edit', 16)}</button>${u.email !== state.profile.email ? html`<button class="icon-btn danger" data-act="del" data-id="${u.email}">${icon('trash', 16)}</button>` : ''}</td></tr>`; })}
       </tbody></table></div>` : empty()}</div>`);
@@ -477,7 +490,17 @@ export async function lecturersPage(view) {
     title: u ? t('edit') : t('addLecturer'), iconName: 'user',
     body: html`<label class="field"><span>${t('fullName')} <i>*</i></span><input name="name" required data-label="${t('fullName')}" value="${u?.name || ''}" placeholder="TS. Nguyễn Văn A"></label>
       <label class="field"><span>Email <i>*</i></span><input name="email" type="email" required data-label="Email" value="${u?.email || ''}" ${u ? raw('readonly') : ''}></label>
-      <label class="field"><span>${lang === 'vi' ? 'Đơn vị / chức danh' : 'Department / title'}</span><input name="title" value="${u?.title || ''}" placeholder="Khoa Ngoại ngữ"></label>
+      <div class="form-grid">
+        <label class="field"><span>${t('lecDept')}</span><input name="title" value="${u?.title || ''}" placeholder="Khoa Ngoại ngữ"></label>
+        <label class="field"><span>${t('lecDegree')}</span><input name="degree" value="${u?.degree || ''}" list="lec-degrees" placeholder="Thạc sĩ"></label>
+        <label class="field"><span>${t('gender')}</span><select name="gender">${['', 'Nam', 'Nữ'].map((g) => html`<option value="${g}" ${(u?.gender || '') === g ? raw('selected') : ''}>${g || '—'}</option>`)}</select></label>
+        <label class="field"><span>${t('lecEmployment')}</span><select name="employment">${['', 'Cơ hữu', 'Thỉnh giảng'].map((g) => html`<option value="${g}" ${(u?.employment || '') === g ? raw('selected') : ''}>${g || '—'}</option>`)}</select></label>
+        <label class="field"><span>${t('lecYears')}</span><input name="years" type="number" min="0" max="70" value="${u?.years || ''}"></label>
+        <label class="field"><span>${t('phone')}</span><input name="phone" type="tel" value="${u?.phone || ''}"></label>
+      </div>
+      <datalist id="lec-degrees">${['Cử nhân', 'Thạc sĩ', 'Tiến sĩ', 'Phó Giáo sư', 'Giáo sư'].map((x) => html`<option value="${x}">`)}</datalist>
+      <label class="field"><span>${t('lecNote')}</span><input name="note" value="${u?.note || ''}"></label>
+      <p class="hint" style="margin-top:-4px">${t('lecPrivacy')}</p>
       <label class="field"><span>${t('roleLabel')}</span><select name="role">${['lecturer', 'admin'].map((r) => html`<option value="${r}" ${u?.role === r ? raw('selected') : ''}>${t('role_' + r)}</option>`)}</select></label>`,
     onSubmit: async (f) => {
       const d = formData(f);
@@ -485,13 +508,13 @@ export async function lecturersPage(view) {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast(t('err_email'), 'err'); return false; }
       const existing = await api.getUser(email);
       if (!u && existing) { toast(`${email}: ${t('role_' + existing.role)} ${lang === 'vi' ? 'đã tồn tại' : 'already exists'}`, 'err'); return false; }
-      await api.saveUser(email, { name: d.name.trim(), title: d.title.trim(), role: d.role });
-      // Cập nhật tên hiển thị trong các phòng được phân công
-      if (u && u.name !== d.name.trim()) {
-        for (const r of ctx.rooms.filter((x) => (x.lecturerEmails || []).includes(email)))
-          await api.saveRoom(r.id, { lecturers: r.lecturers.map((l) => (l.email === email ? { ...l, name: d.name.trim() } : l)) });
-        await loadCtx(true);
-      }
+      const phone = normPhone(d.phone);
+      if (phone === null) { toast(t('err_phone'), 'err'); return false; }
+      const data = { name: d.name.trim(), title: d.title.trim(), degree: d.degree.trim(), gender: d.gender, employment: d.employment,
+        years: Number(d.years) || 0, phone, note: d.note.trim(), role: d.role };
+      await api.saveUser(email, data);
+      // Cập nhật thông tin GV hiển thị trong các phòng được phân công
+      if (u) await syncRoomLecturers([{ email, ...data }]);
       toast(t('saved')); load();
       if (!u) sendPasswords([email]).then((r) => r && load()).catch(showError);
     },
@@ -510,20 +533,57 @@ export async function lecturersPage(view) {
   await load();
 }
 
+/** Các cột của một GV, theo thứ tự dùng khi chuyển file Excel thành dòng chữ. */
+const LEC_COLS = ['name', 'email', 'title', 'degree', 'gender', 'years', 'employment', 'phone', 'note'];
+const DEGREE_RE = /^((p?gs)\.?\s*)?(ts|ths|tiến sĩ|thạc sĩ|cử nhân|cn|giáo sư|phó giáo sư|ncs|nghiên cứu sinh)\.?$/i;
+const DEPT_RE = /^(khoa|bộ môn|phòng|trung tâm|viện|trường)\b/i;
 /**
- * Danh sách GV dán từ Excel/gõ tay: mỗi dòng gồm họ tên, email, đơn vị/chức danh (cách nhau bằng Tab hoặc |,
- * thứ tự cột tùy ý — ô có @ là email, ô đầu tiên còn lại là họ tên, phần còn lại là đơn vị). Dòng không có email bị bỏ qua
- * (vd. dòng tiêu đề). Trùng email trong danh sách: giữ dòng đầu.
+ * Danh sách GV dán từ Excel/Word hoặc gõ tay (Tab hoặc | giữa các cột). Hai dạng:
+ * - "Họ tên | Email | Khoa | Học vị | Giới tính | Số năm | Cơ hữu/Thỉnh giảng | Điện thoại | Ghi chú" (cột 2 là email, theo đúng thứ tự);
+ * - bảng bất kỳ: nhận theo nội dung ô — có @ là email, Nam/Nữ là giới tính, Thạc sĩ/Tiến sĩ… là học vị, Cơ hữu/Thỉnh giảng,
+ *   số điện thoại, số nhỏ là số năm công tác, ô bắt đầu bằng Khoa/Bộ môn… là khoa; ô chữ còn lại: đầu tiên là họ tên,
+ *   sau đó là khoa (nếu chưa có) rồi ghi chú. Cột STT và dòng không có email (tiêu đề) bị bỏ qua. Trùng email: giữ dòng đầu.
  */
 export function parseLecturerLines(text) {
   const seen = new Set();
-  return String(text || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
-    const cells = line.split(/\t|\|/).map((x) => x.trim()).filter(Boolean);
-    const at = cells.findIndex((c) => c.includes('@'));
-    if (at < 0) return null;
-    const rest = cells.filter((c, i) => i !== at && !/^\d+[.)]?$/.test(c)); // bỏ cột STT
-    return { email: cells[at].toLowerCase().replace(/^mailto:/, ''), name: (rest[0] || '').replace(/^\d+[.)]\s+/, ''), title: rest.slice(1).join(', ') };
-  }).filter((x) => x && !seen.has(x.email) && seen.add(x.email));
+  const out = [];
+  for (const line of String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)) {
+    const raw = line.split(/\t|\|/).map((x) => x.trim());
+    if (!raw.some((c) => c.includes('@'))) continue;
+    let x;
+    if (raw.length >= 3 && raw[1].includes('@')) x = Object.fromEntries(LEC_COLS.map((k, i) => [k, raw[i] || '']));
+    else {
+      x = Object.fromEntries(LEC_COLS.map((k) => [k, '']));
+      const free = [];
+      raw.forEach((c, i) => {
+        if (!c) return;
+        const digits = c.replace(/[\s.\-()+]/g, '');
+        if (c.includes('@') && !x.email) x.email = c;
+        else if (/^\d{1,3}[.)]?$/.test(c) && i === 0) { /* STT */ }
+        else if (/^(nam|nữ|nu|male|female)$/i.test(c) && !x.gender) x.gender = c;
+        else if (/cơ hữu|thỉnh giảng/i.test(c) && !x.employment) x.employment = c;
+        else if (DEGREE_RE.test(c) && !x.degree) x.degree = c;
+        else if (/^\d{9,12}$/.test(digits) && !x.phone) x.phone = c;
+        else if (/^\d{1,2}$/.test(c) && !x.years) x.years = c;
+        else if (DEPT_RE.test(c) && !x.title) x.title = c;
+        else free.push(c);
+      });
+      x.name = free.shift() || '';
+      if (!x.title && free.length > 1) x.title = free.shift();
+      x.note = free.join(', ');
+    }
+    x.email = x.email.toLowerCase().replace(/^mailto:/, '');
+    x.name = x.name.replace(/^\d+[.)]\s+/, '');
+    const g = x.gender.toLowerCase();
+    x.gender = /^(nữ|nu|female)$/.test(g) ? 'Nữ' : /^(nam|male)$/.test(g) ? 'Nam' : '';
+    x.employment = /thỉnh|thinh/i.test(x.employment) ? 'Thỉnh giảng' : /hữu|huu/i.test(x.employment) ? 'Cơ hữu' : x.employment;
+    x.years = Number(String(x.years).replace(/[^\d]/g, '')) || 0;
+    const ph = normPhone(x.phone);
+    x.phone = ph === null ? x.phone : ph;
+    x.phoneBad = ph === null;
+    if (!seen.has(x.email)) { seen.add(x.email); out.push(x); }
+  }
+  return out;
 }
 
 const LECTURER_HEADERS = {
@@ -531,16 +591,28 @@ const LECTURER_HEADERS = {
   lastName: ['ho', 'hodem', 'holot'],
   firstName: ['ten'],
   email: ['email', 'mail', 'diachiemail', 'thudientu'],
-  title: ['donvi', 'chucdanh', 'hochamhocvi', 'hocvi', 'bomon', 'khoa', 'title', 'department', 'donvichucdanh'],
+  title: ['donvi', 'khoabomon', 'bomon', 'khoa', 'department', 'donvicongtac', 'chucdanh', 'donvichucdanh', 'title'],
+  degree: ['hochamhocvi', 'hocvi', 'hocham', 'trinhdo', 'degree'],
+  gender: ['gioitinh', 'phai', 'gender'],
+  years: ['sonamcongtactaitruong', 'sonamcongtac', 'thamnien', 'sonam'],
+  employment: ['cohuuthinhgiang', 'cohuu', 'loaihinh', 'hinhthuc'],
+  phone: ['dienthoai', 'sodienthoai', 'sdt', 'phone', 'didong'],
+  note: ['ghichu', 'note'],
 };
-/** Đọc file Excel danh sách GV → các dòng "họ tên | email | đơn vị" để đưa vào ô danh sách. */
+/** Đọc file Excel danh sách GV → các dòng theo thứ tự LEC_COLS để đưa vào ô danh sách (sửa được trước khi thêm). */
 async function lecturerFileToLines(file) {
   const { rows, map } = await readTable(file, LECTURER_HEADERS);
   if (!map.email) throw new Error(lang === 'vi' ? 'Không tìm thấy cột Email trong file' : 'No Email column found');
-  return rows.map((r) => {
+  return rows.filter((r) => r.email).map((r) => {
     const name = r.name || (map.firstName && !map.lastName ? r.firstName : [r.lastName, r.firstName].filter(Boolean).join(' '));
-    return [name, r.email, r.title].map((x) => String(x || '').replace(/[|\t]/g, ' ').replace(/\s+/g, ' ').trim()).join(' | ');
+    return LEC_COLS.map((k) => (k === 'name' ? name : r[k])).map((x) => String(x || '').replace(/[|\t]/g, ' ').replace(/\s+/g, ' ').trim()).join(' | ');
   }).join('\n');
+}
+/** Trường sẽ ghi cho GV đã có (chỉ trường có giá trị và khác hiện tại). */
+function lecturerPatch(u, x) {
+  const p = {};
+  for (const k of ['name', 'title', 'degree', 'gender', 'years', 'employment', 'phone', 'note']) if (x[k] && x[k] !== u[k]) p[k] = x[k];
+  return p;
 }
 
 function bulkLecturersForm(done) {
@@ -553,7 +625,8 @@ function bulkLecturersForm(done) {
     if (!x.name) return ['err', t('err_missing', { f: t('fullName') })];
     const u = existing.get(x.email);
     if (u?.role === 'student') return ['err', t('bulkLecIsStudent')];
-    if (u) return ['skip', t('bulkExists')];
+    if (x.phoneBad) return ['err', t('err_phone')];
+    if (u) return Object.keys(lecturerPatch(u, x)).length ? ['upd', t('bulkUpdate')] : ['skip', t('bulkExists')];
     return ['new', t('bulkNew')];
   };
   return openModal({
@@ -568,9 +641,10 @@ function bulkLecturersForm(done) {
     onMount: (f) => {
       const draw = () => {
         const rows = parseLecturerLines(f.lines.value);
-        f.querySelector('[data-preview]').innerHTML = rows.length ? String(html`<div class="table-wrap" style="max-height:300px;overflow:auto"><table class="tbl"><thead><tr><th>STT</th><th>${t('fullName')}</th><th>Email</th><th>${lang === 'vi' ? 'Đơn vị / chức danh' : 'Department / title'}</th><th></th></tr></thead><tbody>
+        f.querySelector('[data-preview]').innerHTML = rows.length ? String(html`<div class="table-wrap" style="max-height:300px;overflow:auto"><table class="tbl"><thead><tr><th>STT</th><th>${t('fullName')}</th><th>Email</th><th>${t('lecDept')}</th><th>${t('lecDegree')}</th><th>${t('gender')}</th><th>${t('lecYearsShort')}</th><th>${t('lecEmployment')}</th><th>${t('phone')}</th><th>${t('lecNote')}</th><th></th></tr></thead><tbody>
           ${rows.map((x, i) => { const [k, msg] = check(x); return html`<tr class="${k === 'err' ? 'err' : ''}"><td class="num">${i + 1}</td><td><b>${x.name}</b></td><td>${x.email}</td><td>${x.title}</td>
-            <td><span class="pill ${k === 'new' ? 'pill-answered' : k === 'skip' ? 'pill-open' : 'pill-err'}">${msg}</span></td></tr>`; })}
+            <td>${x.degree}</td><td>${x.gender}</td><td>${x.years || ''}</td><td>${x.employment}</td><td>${x.phone}</td><td>${x.note}</td>
+            <td><span class="pill ${k === 'new' ? 'pill-answered' : k === 'upd' ? 'pill-upcoming' : k === 'skip' ? 'pill-open' : 'pill-err'}">${msg}</span></td></tr>`; })}
           </tbody></table></div>`) : '';
       };
       f.addEventListener('input', draw);
@@ -582,10 +656,16 @@ function bulkLecturersForm(done) {
       });
     },
     onSubmit: async (f) => {
-      const rows = parseLecturerLines(f.lines.value).filter((x) => check(x)[0] === 'new');
-      if (!rows.length) { toast(t('bulkLecNothing'), 'err'); return false; }
-      for (const x of rows) await api.saveUser(x.email, { name: x.name, title: x.title, role: f.role.value });
-      toast(t('bulkLecDone', { n: rows.length }));
+      const all = parseLecturerLines(f.lines.value);
+      const rows = all.filter((x) => check(x)[0] === 'new');
+      const upd = all.filter((x) => check(x)[0] === 'upd').map((x) => [x, lecturerPatch(existing.get(x.email), x)]);
+      if (!rows.length && !upd.length) { toast(t('bulkLecNothing'), 'err'); return false; }
+      const pick = (x) => ({ name: x.name, title: x.title, degree: x.degree, gender: x.gender, years: x.years, employment: x.employment, phone: x.phone, note: x.note });
+      const jobs = [...rows.map((x) => () => api.saveUser(x.email, { ...pick(x), role: f.role.value })), ...upd.map(([x, p]) => () => api.saveUser(x.email, p))];
+      const errors = await runWithProgress(f, jobs, (job) => job(), { label: t('saving') });
+      if (errors.length) toast(`${t('bulkFailed', { n: errors.length })}: ${errors[0].error.message}`, 'err');
+      await syncRoomLecturers(upd.map(([x, p]) => ({ ...existing.get(x.email), ...p })));
+      toast(upd.length ? t('bulkLecDoneUpd', { n: rows.length, u: upd.length }) : t('bulkLecDone', { n: rows.length }));
       done();
       sendPasswords(rows.map((x) => x.email).slice(0, 200)).then((r) => r && done()).catch(showError);
     },

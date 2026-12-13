@@ -93,6 +93,8 @@ export const NO_EMAIL_DOMAIN = 'noemail.invalid';
 export const hasRealEmail = (e) => !!e && !String(e).toLowerCase().endsWith('@' + NO_EMAIL_DOMAIN);
 /** Email để hiển thị: '' với địa chỉ thay thế. */
 export const shownEmail = (e) => (hasRealEmail(e) ? e : '');
+/** Tên GV kèm danh xưng theo giới tính (Thầy/Cô) nếu có. */
+export const lecturerName = (l) => [l?.gender === 'Nữ' ? t('honorF') : l?.gender === 'Nam' ? t('honorM') : '', l?.name].filter(Boolean).join(' ');
 export const fmtDM = (s) => { const [, m, d] = s.split('-'); return `${d}/${m}`; };
 export function fmtDT(ms) {
   if (!ms) return '';
@@ -173,6 +175,38 @@ export function openModal({ title, body, wide = false, submitLabel, danger = fal
 }
 export function confirmBox(message, { title = t('areYouSure'), okLabel = t('confirm'), danger = true, iconName = 'alert' } = {}) {
   return openModal({ title, body: html`<p class="muted">${message}</p>`, submitLabel: okLabel, danger, iconName, onSubmit: () => true });
+}
+/**
+ * Chạy fn(item) cho từng phần tử (song song tối đa `concurrency`), hiện thanh tiến độ "label n/N (x%)" ở chân modal.
+ * Trong lúc chạy khóa các nút đóng. Lỗi ở một phần tử không dừng phần còn lại; trả về danh sách lỗi [{ item, error }].
+ */
+export async function runWithProgress(form, items, fn, { label = '', concurrency = 6 } = {}) {
+  const foot = form.querySelector('.modal-foot') || form;
+  const box = document.createElement('div');
+  box.className = 'progress-line';
+  box.innerHTML = '<span class="pbar"><i></i></span><span class="ptext small"></span>';
+  foot.prepend(box);
+  const closers = [...form.closest('.modal-back')?.querySelectorAll('[data-close]') || []];
+  closers.forEach((b) => { b.disabled = true; });
+  let done = 0;
+  const errors = [];
+  const paint = () => {
+    const pct = items.length ? Math.round((done / items.length) * 100) : 100;
+    box.querySelector('i').style.width = pct + '%';
+    box.querySelector('.ptext').textContent = `${label} ${done}/${items.length} (${pct}%)`;
+  };
+  paint();
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const item = items[next++];
+      try { await fn(item); } catch (error) { errors.push({ item, error }); }
+      done++; paint();
+    }
+  };
+  try { await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker)); }
+  finally { closers.forEach((b) => { b.disabled = false; }); }
+  return errors;
 }
 export const formData = (form) => Object.fromEntries(new FormData(form).entries());
 
