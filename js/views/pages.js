@@ -3,8 +3,9 @@ import { api } from '../data/index.js';
 import { ctx, loadCtx, feed, liveRooms, byNewest, bySession } from '../ctx.js';
 import { state, isLecturer, isStudent, isAdmin } from '../state.js';
 import { t, lang } from '../i18n.js';
-import { html, icon, raw, roomColor, statusPill, empty, on, fmtD, fmtDM, relTime, today, addDays, dowIdx, avatar, placeOf, lecturerName, openModal, formData } from '../ui.js';
-import { calToolbar, bindCalToolbar, calendarView, legend } from './calendar.js';
+import { html, icon, raw, roomColor, statusPill, empty, on, fmtD, fmtDM, relTime, today, addDays, dowIdx, avatar, placeOf, lecturerName, openModal, formData, toast } from '../ui.js';
+import { downloadIcs } from '../ics.js';
+import { calToolbar, bindCalToolbar, calendarView } from './calendar.js';
 import { openSession, sessionForm } from './room.js';
 import { weeklyScheduleForm } from './weekly.js';
 import { loadInbox, inboxCard, bindInboxCard } from './inbox.js';
@@ -209,6 +210,28 @@ async function studentSubjects(view) {
 // ================= Lịch học =================
 const SCHEDULE_URL = 'http://online.dnpu.edu.vn/public/tracuuthoikhoabieu';
 
+/** Tải lịch học (.ics) để thêm vào Google Calendar / Apple Calendar / Outlook. */
+function exportCalendar(rooms, sessions) {
+  const withS = rooms.filter((r) => sessions.some((s) => s.room.id === r.id));
+  return openModal({
+    title: t('addToCalendar'), iconName: 'calendar', submitLabel: t('downloadIcs'),
+    body: html`<label class="field"><span>${t('subjectName')}</span><select name="room">
+        <option value="">${t('allSubjects')} (${withS.length})</option>
+        ${withS.map((r) => html`<option value="${r.id}" ${calState.room === r.id ? raw('selected') : ''}>${r.subjectName}</option>`)}</select></label>
+      <label class="check"><input type="checkbox" name="future" checked> ${t('icsFutureOnly')}</label>
+      <div class="notice small mt" style="display:block">${raw(t('icsHelp'))}</div>`,
+    onSubmit: (f) => {
+      const d = formData(f);
+      const list = sessions.filter((s) => (!d.room || s.room.id === d.room) && (!d.future || s.date >= today())).sort(bySession);
+      if (!list.length) { toast(t('icsEmpty'), 'err'); return false; }
+      const r = d.room && ctx.roomById[d.room];
+      const safe = (x) => String(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').replace(/[^\w-]+/g, '_');
+      downloadIcs(list, `Lich_hoc_${safe(r ? r.subjectName : 'tat_ca')}.ics`, r ? `Lịch học – ${r.subjectName}` : 'Lịch học – Learning Dashboard');
+      toast(t('icsDone', { n: list.length }));
+    },
+  });
+}
+
 function pickRoomForSchedule(rooms, done) {
   const byCourse = ctx.courses.map((c) => ({ c, rs: rooms.filter((r) => r.courseId === c.id) })).filter((g) => g.rs.length);
   return openModal({
@@ -236,12 +259,14 @@ export async function schedulePage(view) {
   const draw = () => {
     view.innerHTML = String(html`
       <div class="page-head"><div><h1>${t('nav_schedule')}</h1><div class="muted">${t('appTagline')}</div></div>
-        ${isAdmin() ? html`<button class="btn btn-primary right" data-act="add-sched">${icon('plus', 16)} ${t('addSchedule')}</button>` : ''}</div>
+        <div class="row right" style="gap:8px">${sessions.length ? html`<button class="btn" data-act="to-cal">${icon('calendar', 16)} ${t('addToCalendar')}</button>` : ''}
+        ${isAdmin() ? html`<button class="btn btn-primary" data-act="add-sched">${icon('plus', 16)} ${t('addSchedule')}</button>` : ''}</div></div>
       <div class="notice small" style="margin-bottom:14px">${icon('alert', 16)} <span>${t('scheduleNote')}
         <a href="${SCHEDULE_URL}" target="_blank" rel="noopener" style="color:var(--blue);word-break:break-all">${SCHEDULE_URL}</a></span></div>
-      <div class="card">${calToolbar(calState, { rooms })}${calendarView(calState, sessions)}${legend(calState.room ? rooms.filter((r) => r.id === calState.room) : liveRooms())}</div>`);
+      <div class="card">${calToolbar(calState, { rooms })}${calendarView(calState, sessions)}</div>`);
   };
   draw();
+  on(view, 'click', '[data-act=to-cal]', () => exportCalendar(rooms, sessions));
   // Admin thêm lịch cho bất kỳ môn nào, kể cả môn chưa phân công GV (vd. môn do khoa khác dạy).
   on(view, 'click', '[data-act=add-sched]', () => pickRoomForSchedule(liveRooms().length ? liveRooms() : rooms, async () => {
     await loadCtx(true); sessions = await feed('sessions', ctx.rooms); draw();
