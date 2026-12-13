@@ -9,6 +9,7 @@ import {
 } from '../ui.js';
 import { calToolbar, bindCalToolbar, calendarView } from './calendar.js';
 import { exportAttendance } from '../excel.js';
+import { googleCalendarUrl, downloadIcs } from '../ics.js';
 import { weeklyScheduleForm } from './weekly.js';
 import { SCHOOL_VI, SCHOOL_EN } from '../config.js';
 
@@ -268,12 +269,15 @@ export function openSession(roomId, id, sessions, { onChange } = {}) {
     </div>
     <div class="row mt">
       ${edit ? html`<button type="button" class="btn btn-sm" data-x="edit">${icon('edit', 15)} ${t('edit')}</button>` : ''}
+      <a class="btn btn-sm" href="${googleCalendarUrl(s)}" target="_blank" rel="noopener" title="${t('addToGoogle')}">${icon('calendar', 15)} Google Calendar</a>
+      <button type="button" class="btn btn-sm" data-x="ics" title="${t('icsOneHint')}">${icon('download', 15)} .ics</button>
       <span class="grow"></span>
       <a class="btn btn-primary btn-sm" href="#/room/${r.id}/overview">${t('enterRoom')} ${icon('arrowR', 15)}</a>
     </div>`,
     onMount: (form, close) => {
       form.querySelector('[data-x=edit]')?.addEventListener('click', () => { close(false); sessionForm(r, s, onChange); });
       form.querySelector('a.btn-primary').addEventListener('click', () => close(false));
+      form.querySelector('[data-x=ics]').addEventListener('click', () => downloadIcs([s], `${r.subjectName}_${s.date}.ics`, r.subjectName));
     },
   });
 }
