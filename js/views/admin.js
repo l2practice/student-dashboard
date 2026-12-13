@@ -260,13 +260,38 @@ async function roomsTable(box, { courseId }) {
  * Thêm nhanh nhiều môn vào một khóa: mỗi dòng một môn, "Tên môn | Mã môn | Số tiết" (mã và số tiết tùy chọn;
  * dán thẳng từ Excel cũng được vì cột cách nhau bằng Tab). GV, lịch, mô tả… bổ sung sau bằng nút Sửa.
  */
+/**
+ * Mỗi dòng: Tên môn | Mã | Số tiết | Số TC (Tab hoặc |). Dòng tiêu đề không có dấu phân cách:
+ * "KHỐI 1: KIẾN THỨC CHUNG (13 TC)" → khối kiến thức của các dòng sau; dòng kết thúc bằng ":" (vd. "Tự chọn (chọn 1/4 môn, 2 TC):")
+ * → nhóm trong khối đó. headed = danh sách có tiêu đề khối (khi đó môn đã có được cập nhật khối/nhóm).
+ */
 export function parseSubjectLines(text) {
   const seen = new Set();
-  return String(text || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
-    const [name = '', code = '', hours = ''] = line.split(/\t|\|/).map((x) => x.trim());
-    const h = Number(String(hours).replace(/[^\d.]/g, ''));
-    return { subjectName: name.replace(/^\d+[.)]\s+/, ''), subjectCode: code, hours: Number.isFinite(h) && h > 0 ? h : 0 };
-  }).filter((x) => x.subjectName && !seen.has(x.subjectName.toLowerCase()) && seen.add(x.subjectName.toLowerCase()));
+  let block = '', group = '', headed = false;
+  const num = (v) => { const n = Number(String(v || '').replace(/[^\d.]/g, '')); return Number.isFinite(n) && n > 0 ? n : 0; };
+  const rows = [];
+  for (const line of String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)) {
+    if (!/\t|\|/.test(line)) {
+      if (/^(khối|khoi|block)\b/i.test(line)) { block = line.replace(/:\s*$/, ''); group = ''; headed = true; continue; }
+      if (/:\s*$/.test(line)) { group = line.replace(/:\s*$/, ''); headed = true; continue; }
+    }
+    const [name = '', code = '', hours = '', credits = ''] = line.split(/\t|\|/).map((x) => x.trim());
+    const subjectName = name.replace(/^\d+[.)]\s+/, '');
+    if (!subjectName || seen.has(subjectName.toLowerCase())) continue;
+    seen.add(subjectName.toLowerCase());
+    rows.push({ subjectName, subjectCode: code, hours: num(hours), credits: num(credits), block, group });
+  }
+  rows.headed = headed;
+  return rows;
+}
+/** Thay đổi sẽ ghi vào môn đã có (từ một dòng danh sách) — {} nếu không có gì khác. */
+function subjectPatch(room, x, headed) {
+  const p = {};
+  if (headed) { if ((room.block || '') !== x.block) p.block = x.block; if ((room.group || '') !== x.group) p.group = x.group; }
+  if (x.subjectCode && x.subjectCode !== room.subjectCode) p.subjectCode = x.subjectCode;
+  if (x.hours && x.hours !== room.hours) p.hours = x.hours;
+  if (x.credits && x.credits !== room.credits) p.credits = x.credits;
+  return p;
 }
 
 function bulkSubjectsForm(courseId, done) {
@@ -281,20 +306,28 @@ function bulkSubjectsForm(courseId, done) {
     onMount: (f) => {
       const draw = () => {
         const cid = f.courseId.value;
-        const have = new Set(ctx.rooms.filter((r) => r.courseId === cid).map((r) => r.subjectName.toLowerCase()));
+        const have = new Map(ctx.rooms.filter((r) => r.courseId === cid).map((r) => [r.subjectName.toLowerCase(), r]));
         const rows = parseSubjectLines(f.lines.value);
-        f.querySelector('[data-preview]').innerHTML = rows.length ? String(html`<div class="table-wrap"><table class="tbl"><thead><tr><th>STT</th><th>${t('subjectName')}</th><th>${t('subjectCode')}</th><th>${t('hours')}</th><th></th></tr></thead><tbody>
-          ${rows.map((x, i) => html`<tr><td class="num">${i + 1}</td><td><b>${x.subjectName}</b></td><td>${x.subjectCode || '—'}</td><td>${x.hours || '—'}</td>
-            <td>${have.has(x.subjectName.toLowerCase()) ? html`<span class="pill pill-open">${t('bulkExists')}</span>` : html`<span class="pill pill-answered">${t('bulkNew')}</span>`}</td></tr>`)}
+        let lastBlock = null, lastGroup = null;
+        const head = (x) => { const out = []; if (x.block !== lastBlock) { out.push(html`<tr><td colspan="6"><b class="small">${x.block || '—'}</b></td></tr>`); lastBlock = x.block; lastGroup = ''; }
+          if (x.group !== lastGroup) { out.push(html`<tr><td colspan="6"><i class="small muted">${x.group}</i></td></tr>`); lastGroup = x.group; } return out; };
+        f.querySelector('[data-preview]').innerHTML = rows.length ? String(html`<div class="table-wrap" style="max-height:360px;overflow:auto"><table class="tbl"><thead><tr><th>STT</th><th>${t('subjectName')}</th><th>${t('subjectCode')}</th><th>${t('hours')}</th><th>TC</th><th></th></tr></thead><tbody>
+          ${rows.map((x, i) => { const r = have.get(x.subjectName.toLowerCase()); const upd = r && Object.keys(subjectPatch(r, x, rows.headed)).length;
+            return html`${rows.headed ? head(x) : ''}<tr><td class="num">${i + 1}</td><td><b>${x.subjectName}</b></td><td>${x.subjectCode || '—'}</td><td>${x.hours || '—'}</td><td>${x.credits || '—'}</td>
+            <td>${!r ? html`<span class="pill pill-answered">${t('bulkNew')}</span>` : upd ? html`<span class="pill pill-upcoming">${t('bulkUpdate')}</span>` : html`<span class="pill pill-open">${t('bulkExists')}</span>`}</td></tr>`; })}
           </tbody></table></div>`) : '';
       };
       f.addEventListener('input', draw); f.addEventListener('change', draw);
     },
     onSubmit: async (f) => {
       const cid = f.courseId.value, course = ctx.courseById[cid];
-      const have = new Set(ctx.rooms.filter((r) => r.courseId === cid).map((r) => r.subjectName.toLowerCase()));
-      const rows = parseSubjectLines(f.lines.value).filter((x) => !have.has(x.subjectName.toLowerCase()));
-      if (!rows.length) { toast(t('bulkNothing'), 'err'); return false; }
+      const have = new Map(ctx.rooms.filter((r) => r.courseId === cid).map((r) => [r.subjectName.toLowerCase(), r]));
+      const all = parseSubjectLines(f.lines.value);
+      const rows = all.filter((x) => !have.has(x.subjectName.toLowerCase()));
+      const updates = all.map((x) => [have.get(x.subjectName.toLowerCase()), x]).filter(([r]) => r)
+        .map(([r, x]) => [r, subjectPatch(r, x, all.headed)]).filter(([, p]) => Object.keys(p).length);
+      if (!rows.length && !updates.length) { toast(t('bulkNothing'), 'err'); return false; }
+      for (const [r, p] of updates) await api.saveRoom(r.id, p);
       let i = ctx.rooms.length;
       for (const x of rows) {
         // Môn trùng tên ở khóa trước → dùng lại mã, số tiết, mô tả, mục tiêu
@@ -302,11 +335,12 @@ function bulkSubjectsForm(courseId, done) {
         await api.saveRoom(null, {
           courseId: cid, courseCode: course.code, subjectName: x.subjectName,
           subjectCode: x.subjectCode || prev?.subjectCode || '', hours: x.hours || prev?.hours || 0,
+          credits: x.credits || prev?.credits || 0, block: x.block, group: x.group, // khối/nhóm theo danh sách của khóa này, không chép từ khóa trước
           format: prev?.format || 'onsite', location: '', description: prev?.description || '', objectives: prev?.objectives || [],
           color: PALETTE[i++ % PALETTE.length], lecturers: [],
         });
       }
-      toast(t('bulkDone', { n: rows.length }));
+      toast(updates.length ? t('bulkDoneUpd', { n: rows.length, u: updates.length }) : t('bulkDone', { n: rows.length }));
       done();
     },
   });
@@ -327,9 +361,14 @@ function roomForm(r, { courseId, lecturers }, done) {
         <label class="field"><span>${t('subjectName')} <i>*</i></span><input name="subjectName" required data-label="${t('subjectName')}" value="${v.subjectName || ''}" list="subj-names"></label>
         <label class="field"><span>${t('subjectCode')}</span><input name="subjectCode" value="${v.subjectCode || ''}"></label>
         <label class="field"><span>${t('hours')}</span><input name="hours" type="number" min="0" value="${v.hours || ''}"></label>
+        <label class="field"><span>${t('credits')}</span><input name="credits" type="number" min="0" step="0.5" value="${v.credits || ''}"></label>
+        <label class="field"><span>${t('knowledgeBlock')}</span><input name="block" value="${v.block || ''}" list="block-names" placeholder="KHỐI 1: KIẾN THỨC CHUNG"></label>
+        <label class="field"><span>${t('subjectGroup')}</span><input name="group" value="${v.group || ''}" list="group-names" placeholder="${t('subjectGroupPh')}"></label>
         <label class="field"><span>${t('format')}</span><select name="format">${['onsite', 'online', 'hybrid'].map((m) => html`<option value="${m}" ${v.format === m ? raw('selected') : ''}>${t('mode_' + m)}</option>`)}</select></label>
         <label class="field"><span>${t('location')}</span><input name="location" value="${v.location || ''}"></label>
       </div>
+      <datalist id="block-names">${[...new Set(ctx.rooms.map((x) => x.block).filter(Boolean))].map((n) => html`<option value="${n}">`)}</datalist>
+      <datalist id="group-names">${[...new Set(ctx.rooms.map((x) => x.group).filter(Boolean))].map((n) => html`<option value="${n}">`)}</datalist>
       <datalist id="subj-names">${[...new Set(ctx.rooms.map((x) => x.subjectName))].map((n) => html`<option value="${n}">`)}</datalist>
       <div class="field"><span>Màu / Color</span><div class="row wrap">${PALETTE.map((c) => html`<label class="c-${c}" style="cursor:pointer"><input type="radio" name="color" value="${c}" class="sr-only" ${v.color === c ? raw('checked') : ''}><span class="subj-ic sm" style="outline-offset:2px">${icon('book', 14)}</span></label>`)}</div></div>
       <label class="field"><span>${t('description')}</span><textarea name="description" rows="3">${v.description || ''}</textarea></label>
@@ -351,6 +390,7 @@ function roomForm(r, { courseId, lecturers }, done) {
       const course = ctx.courseById[cid];
       const data = {
         subjectName: d.subjectName.trim(), subjectCode: d.subjectCode.trim(), hours: Number(d.hours) || 0, format: d.format, location: d.location.trim(),
+        credits: Number(d.credits) || 0, block: d.block.trim(), group: d.group.trim(),
         color: d.color || v.color, description: d.description.trim(), lecturers: pickedLecturers(f, lecturers),
       };
       if (!r) Object.assign(data, { courseId: cid, courseCode: course.code, objectives: ctx.rooms.find((x) => x.subjectName === data.subjectName)?.objectives || [] });

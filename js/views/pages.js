@@ -7,13 +7,14 @@ import { html, icon, raw, roomColor, statusPill, empty, on, fmtD, fmtDM, relTime
 import { calToolbar, bindCalToolbar, calendarView, legend } from './calendar.js';
 import { openSession } from './room.js';
 import { loadInbox, inboxCard, bindInboxCard } from './inbox.js';
+import { getSort, sortSelect, curriculumView, subjectMeta, bindSort } from './curriculum.js';
 
 const calState = { mode: 'week', anchor: today(), room: '' };
 const firstName = (n = '') => n.replace(/^(TS|ThS|PGS|GS|CN)\.?\s*/i, '').trim().split(/\s+/).pop();
 
 const subjCard = (r, extra = '') => html`<a class="subj-card c-${roomColor(r)}" href="#/room/${r.id}/overview">
   <span class="subj-ic">${icon('book', 20)}</span>
-  <div class="grow"><b>${r.subjectName}</b><div class="muted xs">${r.courseCode}${r.subjectCode ? ' · ' + r.subjectCode : ''}${extra}</div></div></a>`;
+  <div class="grow"><b>${r.subjectName}</b><div class="muted xs">${isStudent() ? subjectMeta(r) : html`${r.courseCode}${r.subjectCode ? ' · ' + r.subjectCode : ''}`}${extra}</div></div></a>`;
 
 const sessionRow = (s) => html`<a class="li" href="#" data-act="session" data-room="${s.room.id}" data-id="${s.id}">
   <div class="date-box"><b>${t('dowShort')[dowIdx(s.date)]}</b><small>${fmtDM(s.date)}</small></div>
@@ -34,6 +35,8 @@ const noSubjects = () => html`<div class="empty no-subjects">${icon('layers', 30
   <b>${t('noSubjectsTitle')}</b><span>${t('noSubjectsSub')}</span>
   <button class="btn btn-soft btn-sm" data-act="ask-admin">${icon('message', 15)} ${lang === 'vi' ? 'Gửi câu hỏi cho admin' : 'Ask the admin'}</button></div>`;
 
+const homeCurriculum = (rooms) => curriculumView(rooms, getSort(), (r) => subjCard(r), (items) => html`<div class="subj-grid">${items}</div>`);
+
 export async function studentHome(view) {
   await loadCtx();
   const rooms = liveRooms().length ? liveRooms() : ctx.rooms;
@@ -51,8 +54,8 @@ export async function studentHome(view) {
     </section>
     <div class="grid g-main">
       <div class="stack">
-        <div class="card"><div class="card-head"><h2>${icon('layers')} ${t('mySubjects')} (${rooms.length})</h2><a class="link" href="#/subjects">${t('viewAll')} ${icon('arrowR', 14)}</a></div>
-          ${rooms.length ? html`<div class="subj-grid">${rooms.map((r) => subjCard(r))}</div>` : noSubjects()}</div>
+        <div class="card"><div class="card-head"><h2>${icon('layers')} ${t('mySubjects')} (${rooms.length})</h2>${rooms.length ? sortSelect(getSort()) : ''}</div>
+          ${rooms.length ? html`<p class="muted small curr-note">${t('mySubjectsNote')}</p><div data-curr>${homeCurriculum(rooms)}</div>` : noSubjects()}</div>
         <div class="grid g-2">
           <div class="card"><div class="card-head"><h2>${icon('folder')} ${t('newMaterials')}</h2></div>
             <div class="list">${mats.sort(byNewest).slice(0, 4).map((m) => html`<a class="li" href="#/room/${m.room.id}/materials"><span class="subj-ic sm c-${roomColor(m.room)}">${icon('file', 15)}</span>
@@ -74,6 +77,7 @@ export async function studentHome(view) {
     </div>`);
   bindSessions(view, sessions);
   bindInboxCard(view);
+  bindSort(view, () => { view.querySelector('[data-curr]').innerHTML = String(homeCurriculum(rooms)); });
 }
 
 // ================= Dashboard giảng viên =================
@@ -147,6 +151,7 @@ function subjectRow(r, sessions) {
   const pct = f.total ? Math.min(100, Math.round((f.done / f.total) * 100)) : 0;
   const rows = [
     [L('Mã học phần', 'Course code'), r.subjectCode || '—'],
+    r.credits ? [L('Số tín chỉ', 'Credits'), r.credits] : null,
     [t('lecturer'), (r.lecturers || []).map((l) => l.name).join(', ') || t('notAssigned')],
     f.day != null ? [L('Buổi học', 'Class day'), t('dow')[f.day]] : null,
     [L('Cơ sở – Phòng', 'Campus – Room'), f.places.join('; ') || '—'],
@@ -182,13 +187,15 @@ async function studentSubjects(view) {
   const known = ctx.courses.map((c) => ({ c, rooms: ctx.rooms.filter((r) => r.courseId === c.id) })).filter((g) => g.rooms.length);
   const other = ctx.rooms.filter((r) => !ctx.courseById[r.courseId]);
   const groups = other.length ? [...known, { c: null, rooms: other }] : known;
+  const curr = (rooms) => curriculumView(rooms, getSort(), (r) => subjectRow(r, of(r)), (items) => html`<div class="subj-list">${items}</div>`);
   view.innerHTML = String(html`
-    <div class="page-head"><div><h1>${t('nav_subjects')}</h1><div class="muted">${t('appTagline')}</div></div></div>
+    <div class="page-head"><div><h1>${t('nav_subjects')}</h1><div class="muted">${t('mySubjectsNote')}</div></div>${groups.length ? sortSelect(getSort()) : ''}</div>
     ${groups.length ? groups.map(({ c, rooms }) => html`<div class="card" style="margin-bottom:18px">
       <div class="card-head">${c ? html`<h2>${icon('layers')} ${c.name}</h2>${statusPill(c.status)}<span class="muted small right">${fmtD(c.startDate)} – ${fmtD(c.endDate)}</span>` : html`<h2>${icon('layers')} ${L('Môn học khác', 'Other subjects')}</h2>`}</div>
-      <div class="subj-list">${rooms.map((r) => subjectRow(r, of(r)))}</div>
+      <div data-curr="${c?.id || ''}">${curr(rooms)}</div>
     </div>`) : html`<div class="card">${noSubjects()}</div>`}
     <p class="muted xs">${L('Số tiết đã học được tính từ lịch học: mỗi buổi đã kết thúc tính theo thời lượng, 1 tiết = 50 phút.', 'Periods done are counted from the schedule: each finished session counts by its length, 1 period = 50 minutes.')}</p>`);
+  bindSort(view, () => groups.forEach(({ c, rooms }) => { view.querySelector(`[data-curr="${c?.id || ''}"]`).innerHTML = String(curr(rooms)); }));
   bindInboxCard(view);
 }
 

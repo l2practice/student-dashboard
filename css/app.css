@@ -464,3 +464,11 @@ a.card.stat:hover { border-color: var(--primary-100); }
 .empty.no-subjects { padding: 26px 18px; text-align: center; }
 .empty.no-subjects b { color: var(--text); font-size: 15px; }
 .empty.no-subjects span { max-width: 460px; line-height: 1.5; }
+
+/* Danh mục học phần theo khối kiến thức */
+.sort-pick { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.sort-pick select.input { width: auto; height: 34px; padding: 4px 30px 4px 10px; font-size: 13px; }
+.curr-note { margin: -6px 0 14px; }
+.curr-block + .curr-block { margin-top: 22px; }
+.curr-title { font-size: 13.5px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; color: var(--primary); margin: 0 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.curr-group { font-size: 13px; font-weight: 600; color: var(--muted, #667085); margin: 16px 0 8px; font-style: italic; }
