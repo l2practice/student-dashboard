@@ -3,7 +3,7 @@ import { api } from '../data/index.js';
 import { ctx, loadCtx, feed, liveRooms, byNewest, bySession } from '../ctx.js';
 import { state, isLecturer, isStudent, isAdmin } from '../state.js';
 import { t, lang } from '../i18n.js';
-import { html, icon, raw, roomColor, statusPill, empty, on, fmtD, fmtDM, relTime, today, addDays, dowIdx, avatar, placeOf } from '../ui.js';
+import { html, icon, raw, roomColor, statusPill, empty, on, fmtD, fmtDM, relTime, today, addDays, dowIdx, avatar, placeOf, lecturerName } from '../ui.js';
 import { calToolbar, bindCalToolbar, calendarView, legend } from './calendar.js';
 import { openSession } from './room.js';
 import { loadInbox, inboxCard, bindInboxCard } from './inbox.js';
@@ -152,7 +152,7 @@ function subjectRow(r, sessions) {
   const rows = [
     [L('Mã học phần', 'Course code'), r.subjectCode || '—'],
     r.credits ? [L('Số tín chỉ', 'Credits'), r.credits] : null,
-    [t('lecturer'), (r.lecturers || []).map((l) => l.name).join(', ') || t('notAssigned')],
+    [t('lecturer'), (r.lecturers || []).map(lecturerName).join(', ') || t('notAssigned')],
     f.day != null ? [L('Buổi học', 'Class day'), t('dow')[f.day]] : null,
     [L('Cơ sở – Phòng', 'Campus – Room'), f.places.join('; ') || '—'],
   ].filter(Boolean);
