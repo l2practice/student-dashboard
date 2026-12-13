@@ -231,7 +231,7 @@ async function roomsTable(box, { courseId }) {
     box.innerHTML = String(html`<div class="card">
       <div class="row wrap" style="margin-bottom:12px">
         ${courseId ? html`<h2>${t('subjectsOfCourse')}</h2>` : html`<select class="input" style="width:auto" data-course><option value="">${t('allSubjects')}</option>${ctx.courses.map((c) => html`<option value="${c.id}" ${filter === c.id ? raw('selected') : ''}>${c.name}</option>`)}</select>`}
-        <span class="grow"></span><button class="btn btn-primary btn-sm" data-act="add">${icon('plus', 16)} ${t('addSubject')}</button></div>
+        <span class="grow"></span><button class="btn btn-sm" data-act="bulk">${icon('layers', 16)} ${t('bulkSubjects')}</button><button class="btn btn-primary btn-sm" data-act="add">${icon('plus', 16)} ${t('addSubject')}</button></div>
       ${list.length ? html`<div class="table-wrap"><table class="tbl cards"><thead><tr><th>STT</th><th>${t('subjectName')}</th>${courseId ? '' : html`<th>${t('courseLabel')}</th>`}<th>${t('lecturers')}</th><th>${t('hours')}</th><th>${t('format')}</th><th class="acts">${t('actions')}</th></tr></thead><tbody>
         ${list.map((r, i) => html`<tr><td class="num" data-l="STT">${i + 1}</td>
           <td data-l="${t('subjectName')}"><div class="row"><span class="subj-ic sm c-${roomColor(r)}">${icon('book', 15)}</span><div><a href="#/room/${r.id}/overview"><b>${r.subjectName}</b></a><div class="muted xs">${r.subjectCode || ''}</div></div></div></td>
@@ -245,11 +245,68 @@ async function roomsTable(box, { courseId }) {
   const reload = async () => { await loadCtx(true); draw(); };
   box.addEventListener('change', (e) => { if (e.target.matches('[data-course]')) { filter = e.target.value; draw(); } });
   on(box, 'click', '[data-act=add]', () => roomForm(null, { courseId: filter, lecturers }, reload));
+  on(box, 'click', '[data-act=bulk]', () => bulkSubjectsForm(filter, reload));
   on(box, 'click', '[data-act=edit]', (e, b) => roomForm(ctx.roomById[b.dataset.id], { lecturers }, reload));
   on(box, 'click', '[data-act=del]', async (e, b) => {
     const r = ctx.roomById[b.dataset.id];
     if (!(await confirmBox(`${r.subjectName} (${r.courseCode}) — ${lang === 'vi' ? 'toàn bộ thông báo, lịch, tài liệu, hỏi đáp của môn sẽ không còn truy cập được.' : 'all its content will become inaccessible.'}`))) return;
     try { await api.deleteRoom(r.id); toast(t('deleted')); reload(); } catch (err) { showError(err); }
+  });
+}
+
+/**
+ * Thêm nhanh nhiều môn vào một khóa: mỗi dòng một môn, "Tên môn | Mã môn | Số tiết" (mã và số tiết tùy chọn;
+ * dán thẳng từ Excel cũng được vì cột cách nhau bằng Tab). GV, lịch, mô tả… bổ sung sau bằng nút Sửa.
+ */
+export function parseSubjectLines(text) {
+  const seen = new Set();
+  return String(text || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
+    const [name = '', code = '', hours = ''] = line.split(/\t|\|/).map((x) => x.trim());
+    const h = Number(String(hours).replace(/[^\d.]/g, ''));
+    return { subjectName: name.replace(/^\d+[.)]\s+/, ''), subjectCode: code, hours: Number.isFinite(h) && h > 0 ? h : 0 };
+  }).filter((x) => x.subjectName && !seen.has(x.subjectName.toLowerCase()) && seen.add(x.subjectName.toLowerCase()));
+}
+
+function bulkSubjectsForm(courseId, done) {
+  if (!ctx.courses.length) { toast(t('bulkNeedCourse'), 'err'); return; }
+  const cid0 = courseId || ctx.courses.find((c) => c.status !== 'ended')?.id || ctx.courses[0].id;
+  return openModal({
+    title: t('bulkSubjects'), wide: true, iconName: 'layers', submitLabel: t('bulkAddBtn'),
+    body: html`<label class="field"><span>${t('courseLabel')} <i>*</i></span><select name="courseId" required>${ctx.courses.map((c) => html`<option value="${c.id}" ${c.id === cid0 ? raw('selected') : ''}>${c.name}</option>`)}</select></label>
+      <label class="field"><span>${t('bulkLines')} <i>*</i></span><textarea name="lines" rows="9" required data-label="${t('bulkLines')}" placeholder="${t('bulkPh')}"></textarea></label>
+      <div class="hint" style="margin-top:-4px">${t('bulkHint')}</div>
+      <div class="mt" data-preview></div>`,
+    onMount: (f) => {
+      const draw = () => {
+        const cid = f.courseId.value;
+        const have = new Set(ctx.rooms.filter((r) => r.courseId === cid).map((r) => r.subjectName.toLowerCase()));
+        const rows = parseSubjectLines(f.lines.value);
+        f.querySelector('[data-preview]').innerHTML = rows.length ? String(html`<div class="table-wrap"><table class="tbl"><thead><tr><th>STT</th><th>${t('subjectName')}</th><th>${t('subjectCode')}</th><th>${t('hours')}</th><th></th></tr></thead><tbody>
+          ${rows.map((x, i) => html`<tr><td class="num">${i + 1}</td><td><b>${x.subjectName}</b></td><td>${x.subjectCode || '—'}</td><td>${x.hours || '—'}</td>
+            <td>${have.has(x.subjectName.toLowerCase()) ? html`<span class="pill pill-open">${t('bulkExists')}</span>` : html`<span class="pill pill-answered">${t('bulkNew')}</span>`}</td></tr>`)}
+          </tbody></table></div>`) : '';
+      };
+      f.addEventListener('input', draw); f.addEventListener('change', draw);
+    },
+    onSubmit: async (f) => {
+      const cid = f.courseId.value, course = ctx.courseById[cid];
+      const have = new Set(ctx.rooms.filter((r) => r.courseId === cid).map((r) => r.subjectName.toLowerCase()));
+      const rows = parseSubjectLines(f.lines.value).filter((x) => !have.has(x.subjectName.toLowerCase()));
+      if (!rows.length) { toast(t('bulkNothing'), 'err'); return false; }
+      let i = ctx.rooms.length;
+      for (const x of rows) {
+        // Môn trùng tên ở khóa trước → dùng lại mã, số tiết, mô tả, mục tiêu
+        const prev = ctx.rooms.find((r) => r.subjectName.toLowerCase() === x.subjectName.toLowerCase());
+        await api.saveRoom(null, {
+          courseId: cid, courseCode: course.code, subjectName: x.subjectName,
+          subjectCode: x.subjectCode || prev?.subjectCode || '', hours: x.hours || prev?.hours || 0,
+          format: prev?.format || 'onsite', location: '', description: prev?.description || '', objectives: prev?.objectives || [],
+          color: PALETTE[i++ % PALETTE.length], lecturers: [],
+        });
+      }
+      toast(t('bulkDone', { n: rows.length }));
+      done();
+    },
   });
 }
 

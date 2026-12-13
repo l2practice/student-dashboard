@@ -203,7 +203,7 @@ function renderForceChange() {
     <button class="btn" style="width:100%;margin-top:10px" data-act="out">${icon('logout', 16)} ${t('signOut')}</button></div></div>`);
   root.querySelector('[data-lang]').onclick = () => { setLang(lang === 'vi' ? 'en' : 'vi'); renderForceChange(); };
   root.querySelector('[data-act=out]').onclick = () => api.signOut();
-  bindPasswordForm(root, () => { if (!location.hash || location.hash === '#/') location.hash = '#/home'; renderShell(); });
+  bindPasswordForm(root, () => { history.replaceState(null, '', '#/home'); fromLogin = false; renderShell(); });
 }
 
 function renderNoAccess(email) {
@@ -215,11 +215,14 @@ function renderNoAccess(email) {
 }
 
 // ---------------- Khởi động ----------------
+// Vừa đăng nhập từ màn hình đăng nhập → luôn mở Trang chủ (không giữ trang của phiên trước).
+// Tải lại trang khi vẫn còn phiên đăng nhập thì giữ nguyên trang đang xem.
+let fromLogin = false;
 api.initAuth(async (user) => {
   state.user = user;
   state.profile = null;
   invalidate();
-  if (!user) return renderLogin();
+  if (!user) { fromLogin = true; return renderLogin(); }
   useLang(savedLang());
   root.innerHTML = '<div class="spinner"></div>';
   try {
@@ -227,7 +230,8 @@ api.initAuth(async (user) => {
     if (!profile || !profile.role) return renderNoAccess(user.email);
     state.profile = { ...profile, email: user.email };
     if (profile.mustChangePassword && user.signInProvider === 'password') return renderForceChange();
-    if (!location.hash || location.hash === '#/') location.hash = '#/home';
+    if (fromLogin || !location.hash || location.hash === '#/') history.replaceState(null, '', '#/home');
+    fromLogin = false;
     await renderShell();
   } catch (e) {
     showError(e);
